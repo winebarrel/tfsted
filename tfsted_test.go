@@ -83,6 +83,8 @@ func TestGet(t *testing.T) {
 		{`module.svc["api"].module.q.aws_sqs_queue.q.name`, `"api"`},
 		{"module.svc.api.module.q.aws_sqs_queue.q.name", `"api"`},
 		{"module.svc.*.module.q.aws_sqs_queue.q.name", `{"api":"api","batch":"batch"}`},
+		{db + "tags.*", `{"Name":"db","app.role":"x"}`},
+		{"aws_instance.app.a.*", `{"ami":"ami-a"}`},
 		// A wildcard does not match "module" or "data".
 		{"*.main.engine_version", `{"aws_db_instance":"15.8"}`},
 		// null has nothing to match.
@@ -133,6 +135,8 @@ func TestSet(t *testing.T) {
 		{"nested block", "aws_security_group.sg.ingress.0.to_port", []string{"80"}, `80`},
 		{"list element", "aws_instance.web[0].sg_ids[1]", []string{"--override", "sg-9"}, `"sg-9"`},
 		{"wildcard", "aws_db_instance.*.apply_immediately", []string{"false"}, `{"main":false,"replica":false}`},
+		{"wildcard in a map", db + "tags.*", []string{"--override", "x"}, `{"Name":"x","app.role":"x"}`},
+		{"wildcard skips null", "aws_instance.web.*.sg_ids.*", []string{"--override", "sg-9"}, `{"0":{"0":"sg-9","1":"sg-9","2":"sg-9"}}`},
 		{"wildcard creates maps", "aws_db_instance.*.tags.Env", []string{"prod"}, `{"main":"prod","replica":"prod"}`},
 	}
 	for _, tt := range tests {
@@ -187,6 +191,7 @@ func TestDel(t *testing.T) {
 		{"attribute becomes null", db + "engine_version", db + "engine_version", `null`},
 		{"map key is removed", db + "tags.Name", db + "tags", `{"app.role":"x"}`},
 		{"list element is removed", "aws_instance.web.0.sg_ids.0", "aws_instance.web.0.sg_ids", `["sg-2","sg-3"]`},
+		{"all map keys", db + "tags.*", db + "tags", `{}`},
 		{"all list elements", "aws_instance.web.0.sg_ids.*", "aws_instance.web.0.sg_ids", `[]`},
 		{"wildcard", "aws_db_instance.*.engine_version", "aws_db_instance.*.engine_version", `{"main":null,"replica":null}`},
 	}
@@ -198,6 +203,31 @@ func TestDel(t *testing.T) {
 			out, _, err := run(t, file, "get", tt.check)
 			require.NoError(t, err)
 			assert.JSONEq(t, tt.want, out)
+		})
+	}
+}
+
+// Map elements are the same only if all of their values are.
+func TestAppendSimilarMaps(t *testing.T) {
+	const ingress = "aws_security_group.sg.ingress"
+	for _, elem := range []string{
+		`{"from_port":80}`,
+		`{"from_port":80,"to_port":80}`,
+		`{"from_port":80,"ports":[]}`,
+		`{"from_port":80,"ports":["443"]}`,
+		`{"from_port":null,"ports":["80"]}`,
+	} {
+		t.Run(elem, func(t *testing.T) {
+			file := fixture(t)
+			_, _, err := run(t, file, "append", ingress, elem)
+			require.NoError(t, err)
+
+			out, _, err := run(t, file, "get", ingress+".2")
+			require.NoError(t, err)
+			assert.JSONEq(t, elem, out)
+
+			_, _, err = run(t, file, "append", ingress, elem)
+			require.ErrorContains(t, err, "same element")
 		})
 	}
 }
@@ -348,6 +378,7 @@ func TestLoadErrors(t *testing.T) {
 		{"", "not a tfstate file"},
 		{"PK\x03\x04", "not a tfstate file"},
 		{"[]", "not a JSON object"},
+		{`{"version":4,"resources":[{"mode":"mana`, "unexpected EOF"},
 		{"{}", "no version"},
 		{`{"version":3}`, "state version 3"},
 		{`{"serial":1,"encrypted_data":"x"}`, "encrypted"},
@@ -360,8 +391,59 @@ func TestLoadErrors(t *testing.T) {
 			require.ErrorContains(t, err, tt.want)
 		})
 	}
-	_, err := tfsted.Load(filepath.Join(t.TempDir(), "none"))
-	require.ErrorIs(t, err, os.ErrNotExist)
+}
+
+func TestMissingFile(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "none")
+	for _, args := range [][]string{
+		{"get", db + "foo"},
+		{"set", db + "foo", "x"},
+		{"append", db + "foo", "x"},
+		{"del", db + "foo"},
+	} {
+		t.Run(args[0], func(t *testing.T) {
+			_, _, err := run(t, file, args...)
+			require.ErrorIs(t, err, os.ErrNotExist)
+			assert.NoFileExists(t, file)
+		})
+	}
+}
+
+func TestDirectoryInsteadOfFile(t *testing.T) {
+	_, _, err := run(t, t.TempDir(), "get", db+"foo")
+	require.Error(t, err)
+}
+
+func TestReadOnlyDirectory(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can write to a read-only directory")
+	}
+
+	file := fixture(t)
+	before := read(t, file)
+	dir := filepath.Dir(file)
+	require.NoError(t, os.Chmod(dir, 0o500))
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+
+	_, _, err := run(t, file, "set", db+"foo", "x")
+	require.ErrorIs(t, err, os.ErrPermission)
+	assert.Equal(t, before, read(t, file))
+	assert.Empty(t, backups(t, file))
+}
+
+func TestUnknownType(t *testing.T) {
+	st, err := tfsted.Load("testdata/basic.tfstate")
+	require.NoError(t, err)
+	_, err = st.Set(db+"foo", "x", tfsted.Type("list"), false)
+	require.ErrorContains(t, err, `unknown type "list"`)
+}
+
+func TestInstanceWithoutAttributes(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "f.tfstate")
+	src := `{"version":4,"serial":1,"resources":[{"mode":"managed","type":"a","name":"b","instances":[{"index_key":0}]}]}`
+	require.NoError(t, os.WriteFile(file, []byte(src), 0o600))
+	_, _, err := run(t, file, "get", "a.b")
+	require.ErrorContains(t, err, "a.b[0]: no attributes")
 }
 
 func TestMalformedState(t *testing.T) {
