@@ -18,6 +18,7 @@ var cli struct {
 	Set    tfsted.SetCmd    `cmd:"" help:"Set a value."`
 	Append tfsted.AppendCmd `cmd:"" help:"Append an element to a list."`
 	Delete tfsted.DeleteCmd `cmd:"" help:"Delete a value."`
+	Rename tfsted.RenameCmd `cmd:"" help:"Rename a map key."`
 	Lock   lock.Cmd         `cmd:"" help:"Lock the remote state of the current directory."`
 }
 

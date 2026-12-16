@@ -2,6 +2,7 @@ package tfsted_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -32,6 +33,7 @@ func run(t *testing.T, file string, args ...string) (string, string, error) {
 		Set    tfsted.SetCmd    `cmd:""`
 		Append tfsted.AppendCmd `cmd:""`
 		Delete tfsted.DeleteCmd `cmd:""`
+		Rename tfsted.RenameCmd `cmd:""`
 	}
 	parser, err := kong.New(&cli)
 	require.NoError(t, err)
@@ -207,6 +209,59 @@ func TestDelete(t *testing.T) {
 	}
 }
 
+func TestRename(t *testing.T) {
+	const ingress = "aws_security_group.sg.ingress"
+	tests := []struct {
+		name  string
+		args  []string
+		check string
+		want  string
+	}{
+		{"key", []string{db + "tags.Name", "name"}, db + "tags", `{"app.role":"x","name":"db"}`},
+		{"key with a dot", []string{db + "tags.Name", "a.b"}, db + "tags", `{"a.b":"db","app.role":"x"}`},
+		{"override", []string{"--override", db + "tags.Name", "app.role"}, db + "tags", `{"app.role":"db"}`},
+		{"wildcard", []string{ingress + ".*.from_port", "port"}, ingress, `[{"port":80,"ports":["80"]},{"port":443,"ports":[]}]`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			file := fixture(t)
+			_, _, err := run(t, file, append([]string{"rename"}, tt.args...)...)
+			require.NoError(t, err)
+			out, _, err := run(t, file, "get", tt.check)
+			require.NoError(t, err)
+
+			// The keys stay sorted, so the order matters too.
+			var got bytes.Buffer
+			require.NoError(t, json.Compact(&got, []byte(out)))
+			assert.Equal(t, tt.want, got.String())
+		})
+	}
+}
+
+// As for set, null is no value: it can be overwritten, and it can be moved.
+func TestRenameNull(t *testing.T) {
+	file := fixture(t)
+	_, _, err := run(t, file, "set", db+"tags.Null", "null")
+	require.NoError(t, err)
+	_, _, err = run(t, file, "rename", db+"tags.Null", "Nil")
+	require.NoError(t, err)
+	_, _, err = run(t, file, "rename", db+"tags.Name", "Nil")
+	require.NoError(t, err)
+
+	out, _, err := run(t, file, "get", db+"tags")
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"Nil":"db","app.role":"x"}`, out)
+}
+
+func TestRenameToSameKey(t *testing.T) {
+	file := fixture(t)
+	before := read(t, file)
+	_, stderr, err := run(t, file, "rename", db+"tags.Name", "Name")
+	require.NoError(t, err)
+	assert.Equal(t, "no changes\n", stderr)
+	assert.Equal(t, before, read(t, file))
+}
+
 // Map elements are the same only if all of their values are.
 func TestAppendSimilarMaps(t *testing.T) {
 	const ingress = "aws_security_group.sg.ingress"
@@ -273,6 +328,17 @@ func TestErrors(t *testing.T) {
 		{[]string{"delete", db + "apply_immediately"}, "no value"},
 		{[]string{"delete", db + "tags.Nope"}, "no value"},
 		{[]string{"delete", "aws_db_instance.main"}, "must point to an attribute"},
+		{[]string{"rename", db + "tags.Name", "app.role"}, `tags["app.role"] already has a value (use --override)`},
+		{[]string{"rename", db + "tags.Name", ""}, "the new key is empty"},
+		{[]string{"rename", db + "tags.Nope", "x"}, "no such key"},
+		{[]string{"rename", db + "tags.Nope", "Nope"}, "no such key"},
+		{[]string{"rename", db + "timeouts.create", "x"}, "no value"},
+		{[]string{"rename", db + "tags.*", "x"}, "another key of the same map"},
+		{[]string{"rename", db + "tags.*", "--override", "Name"}, "another key of the same map"},
+		{[]string{"rename", db + "engine_version", "x"}, "an attribute of a resource cannot be renamed"},
+		{[]string{"rename", "aws_instance.web.0.sg_ids.0", "x"}, "a list element has no key"},
+		{[]string{"rename", "aws_db_instance.main", "x"}, "must point to an attribute"},
+		{[]string{"rename", "aws_db_instance.*.tags.Name", "x"}, "aws_db_instance.replica.tags"},
 		// One of the two fails, so the other is not written either.
 		{[]string{"set", "aws_instance.web.*.sg_ids", "[]"}, "aws_instance.web[0].sg_ids"},
 		{[]string{"append", "aws_instance.web.*.sg_ids", "sg-1"}, "aws_instance.web[0].sg_ids"},
@@ -353,6 +419,8 @@ func TestNoop(t *testing.T) {
 		{[]string{"delete", db + "engine_version"}, []string{db + `engine_version: "15.8" -> null`}},
 		{[]string{"delete", db + "tags.Name"}, []string{db + `tags.Name: "db" -> (deleted)`}},
 		{[]string{"delete", "aws_instance.web.0.sg_ids.1"}, []string{`aws_instance.web[0].sg_ids[1]: "sg-2" -> (deleted)`}},
+		{[]string{"rename", db + "tags.Name", "a.b"}, []string{db + `tags.Name: "db" -> (deleted)`, db + `tags["a.b"]: (none) -> "db"`}},
+		{[]string{"rename", "--override", db + `tags["app.role"]`, "Name"}, []string{db + `tags["app.role"]: "x" -> (deleted)`, db + `tags.Name: "db" -> "x"`}},
 	}
 	for _, tt := range tests {
 		t.Run(strings.Join(tt.args, " "), func(t *testing.T) {
@@ -396,6 +464,8 @@ func TestNoopHidesSensitiveValues(t *testing.T) {
 		{[]string{"set", "--override", "a.b.auth.token", "secret3"}, "a.b.auth.token: (sensitive) -> (sensitive)"},
 		{[]string{"set", "--override", "a.b.name", "m"}, `a.b.name: "n" -> "m"`},
 		{[]string{"delete", "a.b.password"}, "a.b.password: (sensitive) -> null"},
+		{[]string{"rename", "a.b.auth.token", "key"}, "a.b.auth.token: (sensitive) -> (deleted)\n" +
+			"would change: a.b.auth.key: (none) -> (sensitive)"},
 		{[]string{"set", "--override", "a.*.auth.*", "secret3"}, "a.b.auth.token: (sensitive) -> (sensitive)"},
 		{[]string{"set", "--override", "-t", "string", "a.b.*", "x"}, "a.b.auth: (sensitive) -> (sensitive)\n" +
 			"would change: a.b.empty: null -> (sensitive)\n" +
@@ -498,6 +568,7 @@ func TestMissingFile(t *testing.T) {
 		{"set", db + "foo", "x"},
 		{"append", db + "foo", "x"},
 		{"delete", db + "foo"},
+		{"rename", db + "tags.foo", "bar"},
 	} {
 		t.Run(args[0], func(t *testing.T) {
 			_, _, err := run(t, file, args...)

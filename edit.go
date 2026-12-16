@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strings"
 )
 
 // Get returns the value at path as indented JSON.
@@ -146,6 +147,103 @@ func (s *State) Delete(path string) ([]Change, error) {
 		}
 		return nil, nil
 	})
+}
+
+// Rename changes the map key at path to key, which is taken literally, and
+// returns the changes: the old key is deleted and the new one is set. Unless
+// override is set, a value other than null at the new key is an error.
+//
+// The attributes of a resource cannot be renamed, as the schema of the
+// provider decides their names.
+func (s *State) Rename(path, key string, override bool) ([]Change, error) {
+	if key == "" {
+		return nil, errors.New("the new key is empty")
+	}
+
+	targets, err := s.resolve(path, true, false)
+	if err != nil {
+		return nil, err
+	}
+
+	var (
+		applies []func()
+		changes []Change
+		errs    []error
+	)
+
+	seen := map[*object]bool{}
+
+	for _, t := range targets {
+		v, cs, err := t.planRename(key, override)
+		if err == nil && seen[t.parent] {
+			err = fmt.Errorf("another key of the same map is renamed to %q too", key)
+		}
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", t.path, err))
+			continue
+		}
+		seen[t.parent] = true
+
+		if len(cs) == 0 {
+			continue
+		}
+		changes = append(changes, cs...)
+
+		applies = append(applies, func() {
+			t.parent.delete(t.key)
+			t.parent.set(key, v)
+		})
+	}
+
+	if len(errs) > 0 {
+		return nil, errors.Join(errs...)
+	}
+
+	for _, apply := range applies {
+		apply()
+	}
+
+	return changes, nil
+}
+
+// planRename returns the value to move to key and the changes, of which there
+// are none if t already has that key.
+func (t *target) planRename(key string, override bool) (any, []Change, error) {
+	switch {
+	case t.parent == nil:
+		return nil, nil, errors.New("a list element has no key to rename")
+	case t.topLevel:
+		return nil, nil, errors.New("an attribute of a resource cannot be renamed")
+	}
+
+	v, ok := t.get()
+	if !ok {
+		return nil, nil, errors.New("no such key")
+	}
+
+	if key == t.key {
+		return v, nil, nil
+	}
+
+	dst := *t
+	dst.key = key
+	dst.path = joinKey(strings.TrimSuffix(t.path, joinKey("", t.key)), key)
+
+	if cur, _ := dst.get(); cur != nil && !override {
+		return nil, nil, fmt.Errorf("%s already has a value (use --override)", dst.path)
+	}
+
+	from, err := newChange(t, nil, true)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	to, err := newChange(&dst, v, false)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return v, []Change{from, to}, nil
 }
 
 // edit computes the new value of every target of path with plan, and then

@@ -26,6 +26,7 @@ tfsted get    <file> <path>
 tfsted set    <file> <path> <value> [--override] [--type TYPE] [--noop]
 tfsted append <file> <path> <value> [--type TYPE] [--noop]
 tfsted delete <file> <path> [--noop]
+tfsted rename <file> <path> <new-key> [--override] [--noop]
 tfsted lock   [--backend s3]
 ```
 
@@ -35,10 +36,14 @@ tfsted lock   [--backend s3]
 | `set` | writes the value | error; overwrites with `--override` |
 | `append` | creates a list with the element | adds the element; error if it is already there or the value is not a list |
 | `delete` | error | deletes it |
+| `rename` | renames the key; error without the key | renames the key |
 
 - `set` and `append` also create the maps on the way to the value.
 - `delete` sets an attribute of a resource to null. Below that, it removes the map key or list element.
+- `rename` changes a map key, such as a tag. If the new key already has a value, it is an error; `--override` overwrites it. Attributes of a resource and list elements cannot be renamed.
 - A resource that is not in the state is always an error.
+
+The new key of `rename` is not a path, so a key with a dot needs no brackets: `tfsted rename f.tfstate aws_instance.web.0.tags.Role app.role`.
 
 Put `--` before a value that starts with `-`: `tfsted set f.tfstate aws_foo.bar.baz -- -1`.
 
@@ -121,12 +126,20 @@ If any match fails, nothing is written. No match at all is an error too.
 
 ## Dry run
 
-`--noop` shows what `set`, `append` and `delete` would change, without writing the file or a backup:
+`--noop` shows what `set`, `append`, `delete` and `rename` would change, without writing the file or a backup:
 
 ```
 $ tfsted set --noop --override f.tfstate 'aws_db_instance.*.engine_version' 16.4
 would change: aws_db_instance.main.engine_version: "15.8" -> "16.4"
 would change: aws_db_instance.replica.engine_version: "14.1" -> "16.4"
+```
+
+`rename` is shown as two changes:
+
+```
+$ tfsted rename --noop f.tfstate aws_db_instance.main.tags.Name name
+would change: aws_db_instance.main.tags.Name: "db" -> (deleted)
+would change: aws_db_instance.main.tags.name: (none) -> "db"
 ```
 
 It fails in the same cases as the real edit.
