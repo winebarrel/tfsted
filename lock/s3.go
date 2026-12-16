@@ -263,7 +263,7 @@ type s3Backend struct {
 	ddb    *dynamodb.Client
 }
 
-func newS3Backend(ctx context.Context, wd *workingDir) (*s3Backend, error) {
+func newS3Backend(ctx context.Context, wd *workingDir) (backend, error) {
 	c, err := parseS3Config(wd.config)
 	if err != nil {
 		return nil, fmt.Errorf("s3 backend: %w", err)
@@ -338,8 +338,12 @@ func diagsError(diags diag.Diagnostics) error {
 	return errors.Join(errs...)
 }
 
-func (b *s3Backend) statePath() string {
+func (b *s3Backend) path() string {
 	return b.config.Bucket + "/" + b.key
+}
+
+func (b *s3Backend) url() string {
+	return "s3://" + b.path()
 }
 
 func (b *s3Backend) lockKey() *string {
@@ -442,7 +446,7 @@ func (b *s3Backend) lockTable(ctx context.Context, i *info, body []byte) error {
 	_, err := b.ddb.PutItem(ctx, &dynamodb.PutItemInput{
 		TableName: &b.config.DynamoDBTable,
 		Item: map[string]ddbtypes.AttributeValue{
-			"LockID": &ddbtypes.AttributeValueMemberS{Value: b.statePath()},
+			"LockID": &ddbtypes.AttributeValueMemberS{Value: b.path()},
 			"Info":   &ddbtypes.AttributeValueMemberS{Value: string(body)},
 		},
 		ConditionExpression:                 aws.String("attribute_not_exists(LockID)"),
