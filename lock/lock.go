@@ -19,7 +19,7 @@ import (
 
 // Cmd locks the remote state of the current directory.
 type Cmd struct {
-	Backend string `default:"s3" help:"Type of the backend that holds the state."`
+	Backend string `enum:"s3" default:"s3" help:"Backend that holds the state (${enum})."`
 }
 
 // Run executes the command.

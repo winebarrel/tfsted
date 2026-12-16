@@ -491,7 +491,7 @@ func TestWorkingDirErrors(t *testing.T) {
 	require.Error(t, err)
 
 	writeBackend(t, dir, map[string]any{"version": 3, "backend": map[string]any{"type": "gcs", "config": map[string]any{}}})
-	_, _, err = run(t, dir, "--backend", "gcs")
+	err = (&lock.Cmd{Backend: "gcs"}).Run(&tfsted.Context{})
 	require.ErrorContains(t, err, `the backend "gcs" is not supported (supported: s3)`)
 
 	_, _, err = run(t, dir)

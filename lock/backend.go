@@ -22,7 +22,8 @@ type backend interface {
 }
 
 // backends are the supported backends by the name that Terraform and
-// --backend use. To support another one, implement backend and add it here.
+// --backend use. To support another one, implement backend, and add it here and to
+// the enum of --backend.
 var backends = map[string]func(context.Context, *workingDir) (backend, error){
 	"s3": newS3Backend,
 }
