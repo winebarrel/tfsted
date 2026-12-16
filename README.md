@@ -1,7 +1,6 @@
 # tfsted
 
 [![CI](https://github.com/winebarrel/tfsted/actions/workflows/ci.yml/badge.svg)](https://github.com/winebarrel/tfsted/actions/workflows/ci.yml)
-[![Go Reference](https://pkg.go.dev/badge/github.com/winebarrel/tfsted.svg)](https://pkg.go.dev/github.com/winebarrel/tfsted)
 [![codecov](https://codecov.io/gh/winebarrel/tfsted/branch/main/graph/badge.svg)](https://codecov.io/gh/winebarrel/tfsted)
 [![AI Generated](https://img.shields.io/badge/AI%20Generated-Claude-orange?logo=anthropic)](https://claude.com/product/claude-code)
 
