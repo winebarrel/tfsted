@@ -80,6 +80,22 @@ func (cmd *DeleteCmd) Run(ctx *Context) error {
 	})
 }
 
+// RenameCmd renames a map key.
+type RenameCmd struct {
+	File     string `arg:"" help:"Local tfstate file."`
+	Path     string `arg:"" help:"Path of a map key such as 'aws_instance.web.0.tags.Env'."`
+	NewKey   string `arg:"" help:"New key, not a path."`
+	Override bool   `help:"Overwrite an existing value of the new key."`
+	Noop     bool   `help:"Show the changes without writing the file."`
+}
+
+// Run executes the command.
+func (cmd *RenameCmd) Run(ctx *Context) error {
+	return edit(ctx, cmd.File, cmd.Noop, func(st *State) ([]Change, error) {
+		return st.Rename(cmd.Path, cmd.NewKey, cmd.Override)
+	})
+}
+
 func edit(ctx *Context, file string, noop bool, f func(*State) ([]Change, error)) error {
 	st, err := Load(file)
 	if err != nil {
