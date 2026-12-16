@@ -5,7 +5,7 @@
 [![codecov](https://codecov.io/gh/winebarrel/tfsted/branch/main/graph/badge.svg)](https://codecov.io/gh/winebarrel/tfsted)
 [![AI Generated](https://img.shields.io/badge/AI%20Generated-Claude-orange?logo=anthropic)](https://claude.com/product/claude-code)
 
-`tfsted` edits resource attributes in a local tfstate file.
+`tfsted` edits resource attributes in a local tfstate file. It can also lock a remote state while you edit a copy of it.
 
 Its main use is to fill in the attributes that `terraform import` leaves null, which would otherwise show up as a change, or even a replacement, in the next plan.
 
@@ -26,6 +26,7 @@ tfsted get    <file> <path>
 tfsted set    <file> <path> <value> [--override] [--type TYPE] [--noop]
 tfsted append <file> <path> <value> [--type TYPE] [--noop]
 tfsted del    <file> <path> [--noop]
+tfsted lock   [--backend s3]
 ```
 
 | Command | No value (null or no key) | Has a value |
@@ -57,13 +58,17 @@ $ terraform plan
 No changes. Your infrastructure matches the configuration.
 ```
 
-For a remote state, edit a pulled copy:
+For a remote state, edit a pulled copy. [Lock the state](#locking-a-remote-state) to keep others from changing it meanwhile:
 
 ```sh
+id=$(tfsted lock)
 terraform state pull > f.tfstate
 tfsted set f.tfstate aws_db_instance.main.apply_immediately false
-terraform state push f.tfstate
+terraform state push -lock=false f.tfstate
+terraform force-unlock "$id"
 ```
+
+`-lock=false` is needed because `terraform state push` would otherwise stop at your own lock.
 
 ## Paths
 
@@ -141,6 +146,23 @@ The type of a value is decided by, in order:
 The state does not contain the schema, so the third step can write `16.4` as a number where the schema has a string. Terraform converts between strings, numbers and booleans when it reads the state, so this is usually harmless.
 
 For the same reason, a mistyped attribute name is not detected. Check the changed paths that are printed.
+
+## Locking a remote state
+
+`tfsted lock` takes the same lock as Terraform does, and leaves it in place. Run it in a directory where `terraform init` has been run:
+
+```
+$ tfsted lock
+locked: s3://my-bucket/prod/terraform.tfstate
+unlock with: terraform force-unlock 0cdf0202-1e32-111d-0d13-5d1e2153457d
+0cdf0202-1e32-111d-0d13-5d1e2153457d
+```
+
+Only the ID goes to stdout. If the state is already locked, the holder is shown and the command fails.
+
+- `--backend` is the type of the backend. Only `s3`, the default, is supported.
+- The bucket, credentials and other settings come from `.terraform`, and the workspace is the selected one. A setting that `tfsted` does not know is an error.
+- The lock is a lock file, an item in a DynamoDB table or both, depending on `use_lockfile` and `dynamodb_table`.
 
 ## Files
 

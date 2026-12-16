@@ -5,6 +5,7 @@ import (
 
 	"github.com/alecthomas/kong"
 	"github.com/winebarrel/tfsted"
+	"github.com/winebarrel/tfsted/lock"
 )
 
 // version is stamped in by GoReleaser at release time.
@@ -17,6 +18,7 @@ var cli struct {
 	Set    tfsted.SetCmd    `cmd:"" help:"Set a value."`
 	Append tfsted.AppendCmd `cmd:"" help:"Append an element to a list."`
 	Del    tfsted.DelCmd    `cmd:"" help:"Delete a value."`
+	Lock   lock.Cmd         `cmd:"" help:"Lock the remote state of the current directory."`
 }
 
 func main() {
