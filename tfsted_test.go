@@ -413,6 +413,26 @@ func TestNoopHidesSensitiveValues(t *testing.T) {
 	}
 }
 
+// When it is unclear what is sensitive, everything is.
+func TestNoopHidesWholeResource(t *testing.T) {
+	for name, paths := range map[string]string{
+		"empty path":   `[[]]`,
+		"unknown path": `["password"]`,
+		"unknown step": `[["password"]]`,
+		"unknown name": `[[{"type":"get_attr","value":{}}]]`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			file := filepath.Join(t.TempDir(), "f.tfstate")
+			src := `{"version":4,"serial":1,"resources":[{"mode":"managed","type":"a","name":"b","instances":[{
+				"attributes":{"password":"secret1"},"sensitive_attributes":` + paths + `}]}]}`
+			require.NoError(t, os.WriteFile(file, []byte(src), 0o600))
+			_, stderr, err := run(t, file, "set", "--noop", "--override", "a.b.password", "secret2")
+			require.NoError(t, err)
+			assert.Equal(t, "would change: a.b.password: (sensitive) -> (sensitive)\n", stderr)
+		})
+	}
+}
+
 func TestRepeatedEditsKeepEveryBackup(t *testing.T) {
 	file := fixture(t)
 	original := read(t, file)

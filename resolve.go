@@ -116,34 +116,42 @@ type instance struct {
 	attrs *object
 
 	// sensitive are the attributes that are sensitive, at least in part.
-	sensitive []string
+	// With allSensitive, all of them are.
+	sensitive    []string
+	allSensitive bool
 }
 
 // sensitiveAttrs reads the first step of every path in sensitive_attributes,
-// such as [[{"type": "get_attr", "value": "password"}]].
-func sensitiveAttrs(inst *object) []string {
+// such as [[{"type": "get_attr", "value": "password"}]]. An empty path stands
+// for the whole resource, and a path that cannot be read is treated like one,
+// so that no secret is shown by mistake.
+func sensitiveAttrs(inst *object) (names []string, all bool) {
 	v, _ := inst.get("sensitive_attributes")
 	paths, ok := v.(*array)
 	if !ok {
-		return nil
+		return nil, false
 	}
 
-	var names []string
 	for _, e := range paths.elems {
 		path, ok := e.(*array)
 		if !ok || len(path.elems) == 0 {
-			continue
+			return nil, true
 		}
 
-		if st, ok := path.elems[0].(*object); ok {
-			v, _ := st.get("value")
-			if name, ok := v.(string); ok {
-				names = append(names, name)
-			}
+		st, ok := path.elems[0].(*object)
+		if !ok {
+			return nil, true
 		}
+
+		v, _ := st.get("value")
+		name, ok := v.(string)
+		if !ok {
+			return nil, true
+		}
+		names = append(names, name)
 	}
 
-	return names
+	return names, false
 }
 
 type resource struct {
@@ -237,7 +245,8 @@ func newResource(v any) (*resource, error) {
 			key = &step{kind: stepKey, text: k}
 		}
 
-		res.instances = append(res.instances, instance{key: key, attrs: attrs, sensitive: sensitiveAttrs(inst)})
+		sensitive, all := sensitiveAttrs(inst)
+		res.instances = append(res.instances, instance{key: key, attrs: attrs, sensitive: sensitive, allSensitive: all})
 	}
 
 	return res, nil
@@ -372,7 +381,7 @@ func (r *resolver) instance(inst instance, path string, steps []step, wild []str
 		if steps[0].kind == stepWild {
 			attr = t.wild[len(wild)]
 		}
-		t.sensitive = slices.Contains(inst.sensitive, attr)
+		t.sensitive = inst.allSensitive || slices.Contains(inst.sensitive, attr)
 	}
 }
 
