@@ -68,15 +68,16 @@ func (cmd *AppendCmd) Run(ctx *Context) error {
 
 // DeleteCmd deletes a value.
 type DeleteCmd struct {
-	File string `arg:"" help:"Local tfstate file."`
-	Path string `arg:"" help:"Path such as 'aws_instance.web.0.tags.Env'."`
-	Noop bool   `help:"Show the changes without writing the file."`
+	File  string `arg:"" help:"Local tfstate file."`
+	Path  string `arg:"" help:"Path such as 'aws_instance.web.0.tags.Env'."`
+	Force bool   `help:"Skip a missing value instead of failing, and remove null map keys and list elements."`
+	Noop  bool   `help:"Show the changes without writing the file."`
 }
 
 // Run executes the command.
 func (cmd *DeleteCmd) Run(ctx *Context) error {
 	return edit(ctx, cmd.File, cmd.Noop, func(st *State) ([]Change, error) {
-		return st.Delete(cmd.Path)
+		return st.Delete(cmd.Path, cmd.Force)
 	})
 }
 
