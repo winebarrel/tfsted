@@ -31,7 +31,7 @@ func run(t *testing.T, file string, args ...string) (string, string, error) {
 		Get    tfsted.GetCmd    `cmd:""`
 		Set    tfsted.SetCmd    `cmd:""`
 		Append tfsted.AppendCmd `cmd:""`
-		Del    tfsted.DelCmd    `cmd:""`
+		Delete tfsted.DeleteCmd `cmd:""`
 	}
 	parser, err := kong.New(&cli)
 	require.NoError(t, err)
@@ -186,7 +186,7 @@ func TestAppend(t *testing.T) {
 	}
 }
 
-func TestDel(t *testing.T) {
+func TestDelete(t *testing.T) {
 	tests := []struct{ name, path, check, want string }{
 		{"attribute becomes null", db + "engine_version", db + "engine_version", `null`},
 		{"map key is removed", db + "tags.Name", db + "tags", `{"app.role":"x"}`},
@@ -198,7 +198,7 @@ func TestDel(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			file := fixture(t)
-			_, _, err := run(t, file, "del", tt.path)
+			_, _, err := run(t, file, "delete", tt.path)
 			require.NoError(t, err)
 			out, _, err := run(t, file, "get", tt.check)
 			require.NoError(t, err)
@@ -270,13 +270,13 @@ func TestErrors(t *testing.T) {
 		{[]string{"append", "aws_security_group.sg.ingress", `{"ports":["80"],"from_port":80}`}, "same element"},
 		{[]string{"append", db + "engine_version", "x"}, "not a list"},
 		{[]string{"append", "aws_security_group.sg.ingress", "x"}, "not a JSON object"},
-		{[]string{"del", db + "apply_immediately"}, "no value"},
-		{[]string{"del", db + "tags.Nope"}, "no value"},
-		{[]string{"del", "aws_db_instance.main"}, "must point to an attribute"},
+		{[]string{"delete", db + "apply_immediately"}, "no value"},
+		{[]string{"delete", db + "tags.Nope"}, "no value"},
+		{[]string{"delete", "aws_db_instance.main"}, "must point to an attribute"},
 		// One of the two fails, so the other is not written either.
 		{[]string{"set", "aws_instance.web.*.sg_ids", "[]"}, "aws_instance.web[0].sg_ids"},
 		{[]string{"append", "aws_instance.web.*.sg_ids", "sg-1"}, "aws_instance.web[0].sg_ids"},
-		{[]string{"del", "aws_instance.web.*.sg_ids"}, "aws_instance.web[2].sg_ids"},
+		{[]string{"delete", "aws_instance.web.*.sg_ids"}, "aws_instance.web[2].sg_ids"},
 	}
 	for _, tt := range tests {
 		t.Run(strings.Join(tt.args, " "), func(t *testing.T) {
@@ -350,9 +350,9 @@ func TestNoop(t *testing.T) {
 		}},
 		{[]string{"append", "aws_security_group.sg.ingress.0.ports", "443"}, []string{`aws_security_group.sg.ingress[0].ports: ["80"] -> ["80","443"]`}},
 		{[]string{"append", "aws_instance.web.2.sg_ids", "sg-9"}, []string{`aws_instance.web[2].sg_ids: null -> ["sg-9"]`}},
-		{[]string{"del", db + "engine_version"}, []string{db + `engine_version: "15.8" -> null`}},
-		{[]string{"del", db + "tags.Name"}, []string{db + `tags.Name: "db" -> (deleted)`}},
-		{[]string{"del", "aws_instance.web.0.sg_ids.1"}, []string{`aws_instance.web[0].sg_ids[1]: "sg-2" -> (deleted)`}},
+		{[]string{"delete", db + "engine_version"}, []string{db + `engine_version: "15.8" -> null`}},
+		{[]string{"delete", db + "tags.Name"}, []string{db + `tags.Name: "db" -> (deleted)`}},
+		{[]string{"delete", "aws_instance.web.0.sg_ids.1"}, []string{`aws_instance.web[0].sg_ids[1]: "sg-2" -> (deleted)`}},
 	}
 	for _, tt := range tests {
 		t.Run(strings.Join(tt.args, " "), func(t *testing.T) {
@@ -395,7 +395,7 @@ func TestNoopHidesSensitiveValues(t *testing.T) {
 		{[]string{"set", "a.b.empty", "secret3"}, "a.b.empty: null -> (sensitive)"},
 		{[]string{"set", "--override", "a.b.auth.token", "secret3"}, "a.b.auth.token: (sensitive) -> (sensitive)"},
 		{[]string{"set", "--override", "a.b.name", "m"}, `a.b.name: "n" -> "m"`},
-		{[]string{"del", "a.b.password"}, "a.b.password: (sensitive) -> null"},
+		{[]string{"delete", "a.b.password"}, "a.b.password: (sensitive) -> null"},
 		{[]string{"set", "--override", "a.*.auth.*", "secret3"}, "a.b.auth.token: (sensitive) -> (sensitive)"},
 		{[]string{"set", "--override", "-t", "string", "a.b.*", "x"}, "a.b.auth: (sensitive) -> (sensitive)\n" +
 			"would change: a.b.empty: null -> (sensitive)\n" +
@@ -497,7 +497,7 @@ func TestMissingFile(t *testing.T) {
 		{"get", db + "foo"},
 		{"set", db + "foo", "x"},
 		{"append", db + "foo", "x"},
-		{"del", db + "foo"},
+		{"delete", db + "foo"},
 	} {
 		t.Run(args[0], func(t *testing.T) {
 			_, _, err := run(t, file, args...)
