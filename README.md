@@ -23,9 +23,9 @@ go install github.com/winebarrel/tfsted/cmd/tfsted@latest
 
 ```
 tfsted get    <file> <path>
-tfsted set    <file> <path> <value> [--override] [--type TYPE]
-tfsted append <file> <path> <value> [--type TYPE]
-tfsted del    <file> <path>
+tfsted set    <file> <path> <value> [--override] [--type TYPE] [--noop]
+tfsted append <file> <path> <value> [--type TYPE] [--noop]
+tfsted del    <file> <path> [--noop]
 ```
 
 | Command | No value (null or no key) | Has a value |
@@ -113,6 +113,20 @@ tfsted append f.tfstate 'aws_instance.web.*.vpc_security_group_ids' sg-333
 ```
 
 If any match fails, nothing is written. No match at all is an error too.
+
+## Dry run
+
+`--noop` shows what `set`, `append` and `del` would change, without writing the file or a backup:
+
+```
+$ tfsted set --noop --override f.tfstate 'aws_db_instance.*.engine_version' 16.4
+would change: aws_db_instance.main.engine_version: "15.8" -> "16.4"
+would change: aws_db_instance.replica.engine_version: "14.1" -> "16.4"
+```
+
+It fails in the same cases as the real edit.
+
+The values are shown, unlike without `--noop`. Attributes listed in `sensitive_attributes` of the state are printed as `(sensitive)`, but the state may not list every secret, so take care in CI logs.
 
 ## Types
 

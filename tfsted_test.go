@@ -335,6 +335,84 @@ func TestNoChange(t *testing.T) {
 	assert.Empty(t, backups(t, file))
 }
 
+func TestNoop(t *testing.T) {
+	tests := []struct {
+		args []string
+		want []string
+	}{
+		{[]string{"set", db + "apply_immediately", "false"}, []string{db + `apply_immediately: null -> false`}},
+		{[]string{"set", db + "foo", "16.4"}, []string{db + `foo: (none) -> 16.4`}},
+		{[]string{"set", db + "tags.Env", "<prod>"}, []string{db + `tags.Env: (none) -> "<prod>"`}},
+		{[]string{"set", "--override", db + "tags", `{"a": 1}`}, []string{db + `tags: {"Name":"db","app.role":"x"} -> {"a":1}`}},
+		{[]string{"set", "--override", "aws_db_instance.*.engine_version", "16.4"}, []string{
+			`aws_db_instance.main.engine_version: "15.8" -> "16.4"`,
+			`aws_db_instance.replica.engine_version: "14.1" -> "16.4"`,
+		}},
+		{[]string{"append", "aws_security_group.sg.ingress.0.ports", "443"}, []string{`aws_security_group.sg.ingress[0].ports: ["80"] -> ["80","443"]`}},
+		{[]string{"append", "aws_instance.web.2.sg_ids", "sg-9"}, []string{`aws_instance.web[2].sg_ids: null -> ["sg-9"]`}},
+		{[]string{"del", db + "engine_version"}, []string{db + `engine_version: "15.8" -> null`}},
+		{[]string{"del", db + "tags.Name"}, []string{db + `tags.Name: "db" -> (deleted)`}},
+		{[]string{"del", "aws_instance.web.0.sg_ids.1"}, []string{`aws_instance.web[0].sg_ids[1]: "sg-2" -> (deleted)`}},
+	}
+	for _, tt := range tests {
+		t.Run(strings.Join(tt.args, " "), func(t *testing.T) {
+			file := fixture(t)
+			before := read(t, file)
+			out, stderr, err := run(t, file, append(tt.args, "--noop")...)
+			require.NoError(t, err)
+			assert.Empty(t, out)
+			assert.Equal(t, "would change: "+strings.Join(tt.want, "\nwould change: ")+"\n", stderr)
+			assert.Equal(t, before, read(t, file))
+			assert.Empty(t, backups(t, file))
+		})
+	}
+}
+
+func TestNoopErrorAndNoChange(t *testing.T) {
+	file := fixture(t)
+	_, stderr, err := run(t, file, "set", "--noop", db+"engine_version", "16.4")
+	require.ErrorContains(t, err, "--override")
+	assert.Empty(t, stderr)
+
+	_, stderr, err = run(t, file, "set", "--noop", "--override", db+"engine_version", "15.8")
+	require.NoError(t, err)
+	assert.Equal(t, "no changes\n", stderr)
+}
+
+func TestNoopHidesSensitiveValues(t *testing.T) {
+	const src = `{"version":4,"serial":1,"resources":[{"mode":"managed","type":"a","name":"b","instances":[{
+		"attributes":{"auth":{"token":"secret1"},"empty":null,"name":"n","password":"secret2"},
+		"sensitive_attributes":[
+			[{"type":"get_attr","value":"password"}],
+			[{"type":"get_attr","value":"empty"}],
+			[{"type":"get_attr","value":"auth"},{"type":"index","value":{"value":"token","type":"string"}}]
+		]}]}]}`
+	tests := []struct {
+		args []string
+		want string
+	}{
+		{[]string{"set", "--override", "a.b.password", "secret3"}, "a.b.password: (sensitive) -> (sensitive)"},
+		{[]string{"set", "a.b.empty", "secret3"}, "a.b.empty: null -> (sensitive)"},
+		{[]string{"set", "--override", "a.b.auth.token", "secret3"}, "a.b.auth.token: (sensitive) -> (sensitive)"},
+		{[]string{"set", "--override", "a.b.name", "m"}, `a.b.name: "n" -> "m"`},
+		{[]string{"del", "a.b.password"}, "a.b.password: (sensitive) -> null"},
+		{[]string{"set", "--override", "a.*.auth.*", "secret3"}, "a.b.auth.token: (sensitive) -> (sensitive)"},
+		{[]string{"set", "--override", "-t", "string", "a.b.*", "x"}, "a.b.auth: (sensitive) -> (sensitive)\n" +
+			"would change: a.b.empty: null -> (sensitive)\n" +
+			`would change: a.b.name: "n" -> "x"` + "\n" +
+			"would change: a.b.password: (sensitive) -> (sensitive)"},
+	}
+	for _, tt := range tests {
+		t.Run(strings.Join(tt.args, " "), func(t *testing.T) {
+			file := filepath.Join(t.TempDir(), "f.tfstate")
+			require.NoError(t, os.WriteFile(file, []byte(src), 0o600))
+			_, stderr, err := run(t, file, append(tt.args, "--noop")...)
+			require.NoError(t, err)
+			assert.Equal(t, "would change: "+tt.want+"\n", stderr)
+		})
+	}
+}
+
 func TestRepeatedEditsKeepEveryBackup(t *testing.T) {
 	file := fixture(t)
 	original := read(t, file)

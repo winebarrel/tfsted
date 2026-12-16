@@ -39,12 +39,13 @@ type SetCmd struct {
 	Path     string `arg:"" help:"Path such as 'aws_instance.web.0.ami'."`
 	Value    string `arg:"" help:"Value to set."`
 	Override bool   `help:"Overwrite an existing value."`
+	Noop     bool   `help:"Show the changes without writing the file."`
 	Type     Type   `short:"t" enum:"auto,string,number,bool,json" default:"auto" help:"Type of the value (${enum}). auto follows the existing value, then the look of the value."`
 }
 
 // Run executes the command.
 func (cmd *SetCmd) Run(ctx *Context) error {
-	return edit(ctx, cmd.File, func(st *State) ([]string, error) {
+	return edit(ctx, cmd.File, cmd.Noop, func(st *State) ([]Change, error) {
 		return st.Set(cmd.Path, cmd.Value, cmd.Type, cmd.Override)
 	})
 }
@@ -54,12 +55,13 @@ type AppendCmd struct {
 	File  string `arg:"" help:"Local tfstate file."`
 	Path  string `arg:"" help:"Path of a list such as 'aws_instance.web.0.vpc_security_group_ids'."`
 	Value string `arg:"" help:"Element to append."`
+	Noop  bool   `help:"Show the changes without writing the file."`
 	Type  Type   `short:"t" enum:"auto,string,number,bool,json" default:"auto" help:"Type of the element (${enum}). auto follows the existing elements, then the look of the value."`
 }
 
 // Run executes the command.
 func (cmd *AppendCmd) Run(ctx *Context) error {
-	return edit(ctx, cmd.File, func(st *State) ([]string, error) {
+	return edit(ctx, cmd.File, cmd.Noop, func(st *State) ([]Change, error) {
 		return st.Append(cmd.Path, cmd.Value, cmd.Type)
 	})
 }
@@ -68,28 +70,36 @@ func (cmd *AppendCmd) Run(ctx *Context) error {
 type DelCmd struct {
 	File string `arg:"" help:"Local tfstate file."`
 	Path string `arg:"" help:"Path such as 'aws_instance.web.0.tags.Env'."`
+	Noop bool   `help:"Show the changes without writing the file."`
 }
 
 // Run executes the command.
 func (cmd *DelCmd) Run(ctx *Context) error {
-	return edit(ctx, cmd.File, func(st *State) ([]string, error) {
+	return edit(ctx, cmd.File, cmd.Noop, func(st *State) ([]Change, error) {
 		return st.Del(cmd.Path)
 	})
 }
 
-func edit(ctx *Context, file string, f func(*State) ([]string, error)) error {
+func edit(ctx *Context, file string, noop bool, f func(*State) ([]Change, error)) error {
 	st, err := Load(file)
 	if err != nil {
 		return err
 	}
 
-	changed, err := f(st)
+	changes, err := f(st)
 	if err != nil {
 		return err
 	}
 
-	if len(changed) == 0 {
+	if len(changes) == 0 {
 		_, _ = fmt.Fprintln(ctx.ErrOutput, "no changes")
+		return nil
+	}
+
+	if noop {
+		for _, c := range changes {
+			_, _ = fmt.Fprintf(ctx.ErrOutput, "would change: %s: %s -> %s\n", c.Path, c.Old, c.New)
+		}
 		return nil
 	}
 
@@ -98,8 +108,8 @@ func edit(ctx *Context, file string, f func(*State) ([]string, error)) error {
 		return err
 	}
 
-	for _, path := range changed {
-		_, _ = fmt.Fprintf(ctx.ErrOutput, "changed: %s\n", path)
+	for _, c := range changes {
+		_, _ = fmt.Fprintf(ctx.ErrOutput, "changed: %s\n", c.Path)
 	}
 	_, _ = fmt.Fprintf(ctx.ErrOutput, "backup: %s\n", backup)
 
