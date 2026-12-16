@@ -14,15 +14,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
       - name: Set up Go
-        uses: actions/setup-go@v7
+        uses: actions/setup-go@v7.1.0
         with:
           go-version-file: go.mod
       - name: Run GoReleaser
-        uses: goreleaser/goreleaser-action@v7
+        uses: goreleaser/goreleaser-action@v7.3.0
         with:
           distribution: goreleaser
           version: '~> v2'
@@ -32,17 +32,17 @@ jobs:
       # checksums.txt lists every release asset but itself, so attest the
       # listed assets and then checksums.txt.
       - name: Attest release assets
-        uses: actions/attest@v4
+        uses: actions/attest@v4.2.2
         with:
           subject-checksums: dist/checksums.txt
       - name: Attest checksums.txt
-        uses: actions/attest@v4
+        uses: actions/attest@v4.2.2
         with:
           subject-path: dist/checksums.txt
       # Users run the binary out of the archive, so attest the binary as well
       # for a check of the installed tfsted.
       - name: Attest binaries
-        uses: actions/attest@v4
+        uses: actions/attest@v4.2.2
         with:
           subject-path: |
             dist/*/tfsted
