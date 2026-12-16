@@ -55,10 +55,14 @@ func insert(obj *object, keys []string, v any) {
 	obj.members = append(obj.members, member{keys[len(keys)-1], v})
 }
 
-// Change is an edit of one value.
+// Change is an edit of one value, or a renamed key.
 type Change struct {
 	// Path is the concrete path of the value, without wildcards.
 	Path string
+
+	// NewPath is the path after a rename, and empty for any other edit. Old
+	// and New are then the values at NewPath, so Old is what is overwritten.
+	NewPath string
 
 	// Old and New are the values as compact JSON, or a word in parentheses
 	// where there is no value to show: "(none)" without the key,
@@ -150,8 +154,8 @@ func (s *State) Delete(path string) ([]Change, error) {
 }
 
 // Rename changes the map key at path to key, which is taken literally, and
-// returns the changes: the old key is deleted and the new one is set. Unless
-// override is set, a value other than null at the new key is an error.
+// returns the changes. Unless override is set, a value other than null at the
+// new key is an error.
 //
 // The attributes of a resource cannot be renamed, as the schema of the
 // provider decides their names.
@@ -174,7 +178,7 @@ func (s *State) Rename(path, key string, override bool) ([]Change, error) {
 	seen := map[*object]bool{}
 
 	for _, t := range targets {
-		v, cs, err := t.planRename(key, override)
+		v, c, err := t.planRename(key, override)
 		if err == nil && seen[t.parent] {
 			err = fmt.Errorf("another key of the same map is renamed to %q too", key)
 		}
@@ -184,10 +188,10 @@ func (s *State) Rename(path, key string, override bool) ([]Change, error) {
 		}
 		seen[t.parent] = true
 
-		if len(cs) == 0 {
+		if c == nil {
 			continue
 		}
-		changes = append(changes, cs...)
+		changes = append(changes, *c)
 
 		applies = append(applies, func() {
 			t.parent.delete(t.key)
@@ -206,9 +210,9 @@ func (s *State) Rename(path, key string, override bool) ([]Change, error) {
 	return changes, nil
 }
 
-// planRename returns the value to move to key and the changes, of which there
-// are none if t already has that key.
-func (t *target) planRename(key string, override bool) (any, []Change, error) {
+// planRename returns the value to move to key and the change, which is nil
+// if t already has that key.
+func (t *target) planRename(key string, override bool) (any, *Change, error) {
 	switch {
 	case t.parent == nil:
 		return nil, nil, errors.New("a list element has no key to rename")
@@ -233,17 +237,13 @@ func (t *target) planRename(key string, override bool) (any, []Change, error) {
 		return nil, nil, fmt.Errorf("%s already has a value (use --override)", dst.path)
 	}
 
-	from, err := newChange(t, nil, true)
+	c, err := newChange(&dst, v, false)
 	if err != nil {
 		return nil, nil, err
 	}
+	c.Path, c.NewPath = t.path, dst.path
 
-	to, err := newChange(&dst, v, false)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	return v, []Change{from, to}, nil
+	return v, &c, nil
 }
 
 // edit computes the new value of every target of path with plan, and then

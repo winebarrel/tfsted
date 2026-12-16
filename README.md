@@ -134,12 +134,14 @@ would change: aws_db_instance.main.engine_version: "15.8" -> "16.4"
 would change: aws_db_instance.replica.engine_version: "14.1" -> "16.4"
 ```
 
-`rename` is shown as two changes:
+`rename` shows the old and the new path, and the value that `--override` would overwrite:
 
 ```
 $ tfsted rename --noop f.tfstate aws_db_instance.main.tags.Name name
-would change: aws_db_instance.main.tags.Name: "db" -> (deleted)
-would change: aws_db_instance.main.tags.name: (none) -> "db"
+would rename: aws_db_instance.main.tags.Name -> aws_db_instance.main.tags.name
+
+$ tfsted rename --noop --override f.tfstate aws_db_instance.main.tags.Name Role
+would rename: aws_db_instance.main.tags.Name -> aws_db_instance.main.tags.Role (overwrites "primary")
 ```
 
 It fails in the same cases as the real edit.

@@ -253,6 +253,51 @@ func TestRenameNull(t *testing.T) {
 	assert.JSONEq(t, `{"Nil":"db","app.role":"x"}`, out)
 }
 
+func TestRenameOutput(t *testing.T) {
+	const ingress = "aws_security_group.sg.ingress"
+	tests := []struct {
+		name       string
+		args       []string
+		want       []string
+		overwrites string
+	}{
+		{"key", []string{db + "tags.Name", "a.b"}, []string{db + `tags.Name -> ` + db + `tags["a.b"]`}, ""},
+		{"override", []string{"--override", db + `tags["app.role"]`, "Name"}, []string{db + `tags["app.role"] -> ` + db + `tags.Name`}, ` (overwrites "db")`},
+		{"wildcard", []string{ingress + ".*.from_port", "port"}, []string{
+			ingress + "[0].from_port -> " + ingress + "[0].port",
+			ingress + "[1].from_port -> " + ingress + "[1].port",
+		}, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			file := fixture(t)
+			before := read(t, file)
+			args := append([]string{"rename"}, tt.args...)
+
+			_, stderr, err := run(t, file, append(args, "--noop")...)
+			require.NoError(t, err)
+			assert.Equal(t, "would rename: "+strings.Join(tt.want, "\nwould rename: ")+tt.overwrites+"\n", stderr)
+			assert.Equal(t, before, read(t, file))
+			assert.Empty(t, backups(t, file))
+
+			_, stderr, err = run(t, file, args...)
+			require.NoError(t, err)
+			assert.Equal(t, "renamed: "+strings.Join(tt.want, "\nrenamed: ")+"\nbackup: "+resolved(t, backups(t, file)[0])+"\n", stderr)
+		})
+	}
+}
+
+func TestRenameHidesSensitiveValues(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "f.tfstate")
+	src := `{"version":4,"serial":1,"resources":[{"mode":"managed","type":"a","name":"b","instances":[{
+		"attributes":{"auth":{"key":"secret1","token":"secret2"}},
+		"sensitive_attributes":[[{"type":"get_attr","value":"auth"}]]}]}]}`
+	require.NoError(t, os.WriteFile(file, []byte(src), 0o600))
+	_, stderr, err := run(t, file, "rename", "--noop", "--override", "a.b.auth.token", "key")
+	require.NoError(t, err)
+	assert.Equal(t, "would rename: a.b.auth.token -> a.b.auth.key (overwrites (sensitive))\n", stderr)
+}
+
 func TestRenameToSameKey(t *testing.T) {
 	file := fixture(t)
 	before := read(t, file)
@@ -419,8 +464,6 @@ func TestNoop(t *testing.T) {
 		{[]string{"delete", db + "engine_version"}, []string{db + `engine_version: "15.8" -> null`}},
 		{[]string{"delete", db + "tags.Name"}, []string{db + `tags.Name: "db" -> (deleted)`}},
 		{[]string{"delete", "aws_instance.web.0.sg_ids.1"}, []string{`aws_instance.web[0].sg_ids[1]: "sg-2" -> (deleted)`}},
-		{[]string{"rename", db + "tags.Name", "a.b"}, []string{db + `tags.Name: "db" -> (deleted)`, db + `tags["a.b"]: (none) -> "db"`}},
-		{[]string{"rename", "--override", db + `tags["app.role"]`, "Name"}, []string{db + `tags["app.role"]: "x" -> (deleted)`, db + `tags.Name: "db" -> "x"`}},
 	}
 	for _, tt := range tests {
 		t.Run(strings.Join(tt.args, " "), func(t *testing.T) {
@@ -464,8 +507,6 @@ func TestNoopHidesSensitiveValues(t *testing.T) {
 		{[]string{"set", "--override", "a.b.auth.token", "secret3"}, "a.b.auth.token: (sensitive) -> (sensitive)"},
 		{[]string{"set", "--override", "a.b.name", "m"}, `a.b.name: "n" -> "m"`},
 		{[]string{"delete", "a.b.password"}, "a.b.password: (sensitive) -> null"},
-		{[]string{"rename", "a.b.auth.token", "key"}, "a.b.auth.token: (sensitive) -> (deleted)\n" +
-			"would change: a.b.auth.key: (none) -> (sensitive)"},
 		{[]string{"set", "--override", "a.*.auth.*", "secret3"}, "a.b.auth.token: (sensitive) -> (sensitive)"},
 		{[]string{"set", "--override", "-t", "string", "a.b.*", "x"}, "a.b.auth: (sensitive) -> (sensitive)\n" +
 			"would change: a.b.empty: null -> (sensitive)\n" +
