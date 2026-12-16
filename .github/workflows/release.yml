@@ -6,6 +6,8 @@ on:
 
 permissions:
   contents: write
+  id-token: write
+  attestations: write
 
 jobs:
   release:
@@ -27,3 +29,21 @@ jobs:
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # checksums.txt lists every release asset but itself, so attest the
+      # listed assets and then checksums.txt.
+      - name: Attest release assets
+        uses: actions/attest@v4
+        with:
+          subject-checksums: dist/checksums.txt
+      - name: Attest checksums.txt
+        uses: actions/attest@v4
+        with:
+          subject-path: dist/checksums.txt
+      # Users run the binary out of the archive, so attest the binary as well
+      # for a check of the installed tfsted.
+      - name: Attest binaries
+        uses: actions/attest@v4
+        with:
+          subject-path: |
+            dist/*/tfsted
+            dist/*/tfsted.exe
