@@ -23,24 +23,24 @@ go install github.com/winebarrel/tfsted/cmd/tfsted@latest
 
 ```
 tfsted get    <file> <path>
-tfsted set    <file> <path> <value> [--override] [--type TYPE] [--noop]
+tfsted set    <file> <path> <value> [--overwrite] [--type TYPE] [--noop]
 tfsted append <file> <path> <value> [--type TYPE] [--noop]
 tfsted delete <file> <path> [--noop]
-tfsted rename <file> <path> <new-key> [--override] [--noop]
+tfsted rename <file> <path> <new-key> [--overwrite] [--noop]
 tfsted lock   [--backend s3]
 ```
 
 | Command | No value (null or no key) | Has a value |
 | --- | --- | --- |
 | `get` | prints `null`; error without the key | prints it as JSON |
-| `set` | writes the value | error; overwrites with `--override` |
+| `set` | writes the value | error; overwrites with `--overwrite` |
 | `append` | creates a list with the element | adds the element; error if it is already there or the value is not a list |
 | `delete` | error | deletes it |
 | `rename` | renames the key; error without the key | renames the key |
 
 - `set` and `append` also create the maps on the way to the value.
 - `delete` sets an attribute of a resource to null. Below that, it removes the map key or list element.
-- `rename` changes a map key, such as a tag. If the new key already has a value, it is an error; `--override` overwrites it. Attributes of a resource and list elements cannot be renamed.
+- `rename` changes a map key, such as a tag. If the new key already has a value, it is an error; `--overwrite` overwrites it. Attributes of a resource and list elements cannot be renamed.
 - A resource that is not in the state is always an error.
 
 The new key of `rename` is not a path, so a key with a dot needs no brackets: `tfsted rename f.tfstate aws_instance.web.0.tags.Role app.role`.
@@ -129,18 +129,18 @@ If any match fails, nothing is written. No match at all is an error too.
 `--noop` shows what `set`, `append`, `delete` and `rename` would change, without writing the file or a backup:
 
 ```
-$ tfsted set --noop --override f.tfstate 'aws_db_instance.*.engine_version' 16.4
+$ tfsted set --noop --overwrite f.tfstate 'aws_db_instance.*.engine_version' 16.4
 would change: aws_db_instance.main.engine_version: "15.8" -> "16.4"
 would change: aws_db_instance.replica.engine_version: "14.1" -> "16.4"
 ```
 
-`rename` shows the old and the new path, and the value that `--override` would overwrite:
+`rename` shows the old and the new path, and the value that `--overwrite` would overwrite:
 
 ```
 $ tfsted rename --noop f.tfstate aws_db_instance.main.tags.Name name
 would rename: aws_db_instance.main.tags.Name -> aws_db_instance.main.tags.name
 
-$ tfsted rename --noop --override f.tfstate aws_db_instance.main.tags.Name Role
+$ tfsted rename --noop --overwrite f.tfstate aws_db_instance.main.tags.Name Role
 would rename: aws_db_instance.main.tags.Name -> aws_db_instance.main.tags.Role (overwrites "primary")
 ```
 
