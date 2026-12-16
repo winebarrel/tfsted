@@ -32,6 +32,7 @@ type fakeAWS struct {
 
 	assumed   string // the last request to assume a role
 	denyTable bool
+	denyS3    string // method that is not allowed
 	// loseResponse fails the first write after it was stored.
 	loseResponse bool
 }
@@ -70,6 +71,12 @@ func (f *fakeAWS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if r.Method == f.denyS3 {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = io.WriteString(w, `<Error><Code>AccessDenied</Code></Error>`)
+		return
+	}
+
 	switch r.Method {
 	case http.MethodPut:
 		if _, ok := f.objects[r.URL.Path]; ok && r.Header.Get("If-None-Match") == "*" {
@@ -84,6 +91,10 @@ func (f *fakeAWS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusInternalServerError)
 		}
 	case http.MethodGet:
+		if key := f.headers[r.URL.Path].Get("X-Amz-Server-Side-Encryption-Customer-Key"); key != r.Header.Get("X-Amz-Server-Side-Encryption-Customer-Key") {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
 		_, _ = io.WriteString(w, f.objects[r.URL.Path])
 	case http.MethodDelete:
 		delete(f.objects, r.URL.Path)
@@ -204,6 +215,9 @@ func TestAlreadyLocked(t *testing.T) {
 		"lock file": {"use_lockfile": true},
 		"table":     {"dynamodb_table": "locks"},
 		"both":      {"use_lockfile": true, "dynamodb_table": "locks"},
+		"customer key": {
+			"use_lockfile": true, "encrypt": true, "sse_customer_key": "MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE=",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newFakeAWS(t)
@@ -246,6 +260,46 @@ func TestBoth(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, f.objects[lockFile], id)
 	assert.Contains(t, f.items["locks:tfstate/prod/terraform.tfstate"], id)
+}
+
+func TestAccessDenied(t *testing.T) {
+	both := map[string]any{"use_lockfile": true, "dynamodb_table": "locks"}
+
+	t.Run("write", func(t *testing.T) {
+		f := newFakeAWS(t)
+		f.denyS3 = http.MethodPut
+		_, _, err := run(t, f.initDir(t, both))
+		require.ErrorContains(t, err, "lock file s3:/"+lockFile)
+		require.ErrorContains(t, err, "AccessDenied")
+		assert.Empty(t, f.items)
+	})
+
+	t.Run("read the holder", func(t *testing.T) {
+		f := newFakeAWS(t)
+		dir := f.initDir(t, both)
+		_, _, err := run(t, dir)
+		require.NoError(t, err)
+		f.denyS3 = http.MethodGet
+		_, _, err = run(t, dir)
+		require.ErrorContains(t, err, "already locked, but the lock cannot be read")
+	})
+
+	// The person has to know that a lock file is left.
+	t.Run("clean up", func(t *testing.T) {
+		f := newFakeAWS(t)
+		f.denyTable = true
+		f.denyS3 = http.MethodDelete
+		_, _, err := run(t, f.initDir(t, both))
+		require.ErrorContains(t, err, "DynamoDB table locks")
+		require.ErrorContains(t, err, "the lock file s3:/"+lockFile+" is left behind")
+	})
+}
+
+func TestUnreadableHolder(t *testing.T) {
+	f := newFakeAWS(t)
+	f.objects[lockFile] = "x"
+	_, _, err := run(t, f.initDir(t, map[string]any{"use_lockfile": true}))
+	require.EqualError(t, err, "the state is already locked")
 }
 
 func TestLostResponse(t *testing.T) {
@@ -315,6 +369,24 @@ func TestEncryption(t *testing.T) {
 	}
 }
 
+// Some services that are compatible with S3 do not support checksums.
+func TestChecksum(t *testing.T) {
+	const checksum = "X-Amz-Checksum-Sha256"
+	f := newFakeAWS(t)
+	_, _, err := run(t, f.initDir(t, map[string]any{"use_lockfile": true}))
+	require.NoError(t, err)
+	assert.NotEmpty(t, f.headers[lockFile].Get(checksum))
+
+	f = newFakeAWS(t)
+	_, _, err = run(t, f.initDir(t, map[string]any{
+		"use_lockfile": true, "skip_s3_checksum": true, "skip_metadata_api_check": true, "skip_region_validation": true, "region": "auto",
+	}))
+	require.NoError(t, err)
+	for name := range f.headers[lockFile] {
+		assert.NotContains(t, name, "Checksum")
+	}
+}
+
 func TestCredentials(t *testing.T) {
 	usedKey := func(f *fakeAWS) string { return f.headers[lockFile].Get("Authorization") }
 
@@ -328,6 +400,18 @@ func TestCredentials(t *testing.T) {
 		}))
 		require.NoError(t, err)
 		assert.Contains(t, usedKey(f), "Credential=FROMFILE/")
+	})
+
+	t.Run("config file", func(t *testing.T) {
+		f := newFakeAWS(t)
+		file := filepath.Join(t.TempDir(), "config")
+		require.NoError(t, os.WriteFile(file, []byte("[profile p]\naws_access_key_id=FROMCONFIG\naws_secret_access_key=s\n"), 0o600))
+		t.Setenv("AWS_SHARED_CONFIG_FILE", file)
+		_, _, err := run(t, f.initDir(t, map[string]any{
+			"use_lockfile": true, "access_key": nil, "secret_key": nil, "profile": "p", "shared_credentials_files": []string{},
+		}))
+		require.NoError(t, err)
+		assert.Contains(t, usedKey(f), "Credential=FROMCONFIG/")
 	})
 
 	t.Run("assume role", func(t *testing.T) {
