@@ -13,7 +13,7 @@ import (
 // With wildcards, the result is a map keyed by what the wildcard matched,
 // nested once per wildcard.
 func (s *State) Get(path string) ([]byte, error) {
-	targets, err := s.resolve(path, false, false)
+	targets, err := s.resolve(path, false, false, false)
 	if err != nil {
 		return nil, err
 	}
@@ -102,7 +102,7 @@ func newChange(t *target, v any, del bool) (Change, error) {
 // Set sets the value at path and returns the changes. Unless
 // overwrite is set, a value other than null is an error.
 func (s *State) Set(path, text string, typ Type, overwrite bool) ([]Change, error) {
-	return s.edit(path, true, false, func(cur any) (any, error) {
+	return s.edit(path, true, false, false, func(cur any) (any, error) {
 		if cur != nil && !overwrite {
 			return nil, errors.New("already has a value (use --overwrite)")
 		}
@@ -113,7 +113,7 @@ func (s *State) Set(path, text string, typ Type, overwrite bool) ([]Change, erro
 // Append adds an element to the list at path and returns the changes. The
 // list is created when there is no value.
 func (s *State) Append(path, text string, typ Type) ([]Change, error) {
-	return s.edit(path, true, false, func(cur any) (any, error) {
+	return s.edit(path, true, false, false, func(cur any) (any, error) {
 		if cur == nil {
 			cur = &array{}
 		}
@@ -144,9 +144,13 @@ func (s *State) Append(path, text string, typ Type) ([]Change, error) {
 // Delete deletes the value at path and returns the changes. An attribute of a
 // resource becomes null, as Terraform always writes all of them. Anything
 // below is removed.
-func (s *State) Delete(path string) ([]Change, error) {
-	return s.edit(path, false, true, func(cur any) (any, error) {
-		if cur == nil {
+//
+// No value at path is an error. With force, it is skipped instead, and a map
+// key or list element that is null is removed. A resource that is not in the
+// state is still an error.
+func (s *State) Delete(path string, force bool) ([]Change, error) {
+	return s.edit(path, false, true, force, func(cur any) (any, error) {
+		if cur == nil && !force {
 			return nil, errors.New("no value")
 		}
 		return nil, nil
@@ -164,7 +168,7 @@ func (s *State) Rename(path, key string, overwrite bool) ([]Change, error) {
 		return nil, errors.New("the new key is empty")
 	}
 
-	targets, err := s.resolve(path, true, false)
+	targets, err := s.resolve(path, true, false, false)
 	if err != nil {
 		return nil, err
 	}
@@ -247,9 +251,10 @@ func (t *target) planRename(key string, overwrite bool) (any, *Change, error) {
 }
 
 // edit computes the new value of every target of path with plan, and then
-// sets or deletes them. Nothing is written if any of them fails.
-func (s *State) edit(path string, create, del bool, plan func(cur any) (any, error)) ([]Change, error) {
-	targets, err := s.resolve(path, true, create)
+// sets or deletes them. Nothing is written if any of them fails. With force,
+// places that do not exist are skipped.
+func (s *State) edit(path string, create, del, force bool, plan func(cur any) (any, error)) ([]Change, error) {
+	targets, err := s.resolve(path, true, create, force)
 	if err != nil {
 		return nil, err
 	}
@@ -269,7 +274,12 @@ func (s *State) edit(path string, create, del bool, plan func(cur any) (any, err
 			continue
 		}
 
-		if exists && reflect.DeepEqual(cur, v) {
+		unchanged := exists && reflect.DeepEqual(cur, v)
+		if del {
+			// Deleting a null map key or list element is a change.
+			unchanged = !exists || (t.topLevel && cur == nil)
+		}
+		if unchanged {
 			continue
 		}
 

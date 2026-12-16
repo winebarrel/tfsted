@@ -75,6 +75,11 @@ type resolver struct {
 	edit bool
 	// create accepts places whose parent maps do not exist yet.
 	create bool
+	// skip ignores places that do not exist inside an instance.
+	skip bool
+
+	// reached is set when the path matches an instance.
+	reached bool
 
 	targets []*target
 	errs    []error
@@ -84,7 +89,7 @@ func (r *resolver) fail(path, format string, args ...any) {
 	r.errs = append(r.errs, fmt.Errorf("%s: %w", path, fmt.Errorf(format, args...)))
 }
 
-func (s *State) resolve(src string, edit, create bool) ([]*target, error) {
+func (s *State) resolve(src string, edit, create, skip bool) ([]*target, error) {
 	steps, err := parsePath(src)
 	if err != nil {
 		return nil, err
@@ -95,7 +100,7 @@ func (s *State) resolve(src string, edit, create bool) ([]*target, error) {
 		return nil, err
 	}
 
-	r := &resolver{edit: edit, create: create}
+	r := &resolver{edit: edit, create: create, skip: skip}
 	for _, res := range resources {
 		r.resource(res, steps)
 	}
@@ -104,7 +109,7 @@ func (s *State) resolve(src string, edit, create bool) ([]*target, error) {
 		return nil, errors.Join(r.errs...)
 	}
 
-	if len(r.targets) == 0 {
+	if len(r.targets) == 0 && (!skip || !r.reached) {
 		return nil, fmt.Errorf("%s: no match in the state", src)
 	}
 
@@ -373,6 +378,7 @@ func (r *resolver) instance(inst instance, path string, steps []step, wild []str
 		return
 	}
 
+	r.reached = true
 	first := len(r.targets)
 	r.value(inst.attrs, path, steps, wild, true)
 
@@ -421,6 +427,9 @@ func (r *resolver) value(v any, path string, steps []step, wild []string, topLev
 
 		i, err := strconv.Atoi(st.text)
 		if err != nil || i >= len(v.elems) {
+			if r.skip {
+				return
+			}
 			r.fail(path, "no element %s (the list has %d)", st.text, len(v.elems))
 			return
 		}
@@ -441,6 +450,10 @@ func (r *resolver) place(t *target, rest []step) {
 	v, ok := t.get()
 	if v != nil {
 		r.value(v, t.path, rest, t.wild, false)
+		return
+	}
+
+	if r.skip {
 		return
 	}
 

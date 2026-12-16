@@ -209,6 +209,66 @@ func TestDelete(t *testing.T) {
 	}
 }
 
+func TestDeleteForce(t *testing.T) {
+	const web = "aws_instance.web."
+	tests := []struct {
+		name string
+		path string
+		// want are the deleted paths.
+		want []string
+	}{
+		{"value", db + "tags.Name", []string{db + "tags.Name"}},
+		{"no key", db + "tags.Nope", nil},
+		{"no attribute", db + "nope", nil},
+		{"null attribute", db + "apply_immediately", nil},
+		{"no map on the way", db + "nope.a.b", nil},
+		{"null on the way", db + "timeouts.create", nil},
+		{"wildcard below null", db + "timeouts.*", nil},
+		{"wildcard below an empty list", "aws_security_group.sg.egress.*", nil},
+		{"no list element", web + "0.sg_ids.9", nil},
+		{"wildcard with a null", web + "*.sg_ids", []string{web[:len(web)-1] + "[0].sg_ids"}},
+		{"wildcard with a missing map", "aws_db_instance.*.tags.Name", []string{db + "tags.Name"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			file := fixture(t)
+			before := read(t, file)
+			_, stderr, err := run(t, file, "delete", "--force", tt.path)
+			require.NoError(t, err)
+			if tt.want == nil {
+				assert.Equal(t, "no changes\n", stderr)
+				assert.Equal(t, before, read(t, file))
+				assert.Empty(t, backups(t, file))
+				return
+			}
+			assert.Equal(t, len(tt.want), strings.Count(stderr, "changed: "))
+			for _, path := range tt.want {
+				assert.Contains(t, stderr, "changed: "+path+"\n")
+			}
+		})
+	}
+}
+
+func TestDeleteForceNull(t *testing.T) {
+	tests := []struct{ value, path, want string }{
+		{`{"a":null,"b":1}`, "foo.a", `{"b":1}`},
+		{`[null,1,null]`, "foo.*", `[]`},
+		{`[null,1]`, "foo.0", `[1]`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.value+" "+tt.path, func(t *testing.T) {
+			file := fixture(t)
+			_, _, err := run(t, file, "set", db+"foo", tt.value)
+			require.NoError(t, err)
+			_, _, err = run(t, file, "delete", "--force", db+tt.path)
+			require.NoError(t, err)
+			out, _, err := run(t, file, "get", db+"foo")
+			require.NoError(t, err)
+			assert.JSONEq(t, tt.want, out)
+		})
+	}
+}
+
 func TestRename(t *testing.T) {
 	const ingress = "aws_security_group.sg.ingress"
 	tests := []struct {
@@ -373,6 +433,10 @@ func TestErrors(t *testing.T) {
 		{[]string{"delete", db + "apply_immediately"}, "no value"},
 		{[]string{"delete", db + "tags.Nope"}, "no value"},
 		{[]string{"delete", "aws_db_instance.main"}, "must point to an attribute"},
+		{[]string{"delete", "--force", "aws_db_instance.main"}, "must point to an attribute"},
+		{[]string{"delete", "--force", "aws_db_instance.nope.tags"}, "no match in the state"},
+		{[]string{"delete", "--force", "aws_instance.web.1.ami"}, "no instance with the key"},
+		{[]string{"delete", "--force", db + "engine_version.x"}, "not a map or a list"},
 		{[]string{"rename", db + "tags.Name", "app.role"}, `tags["app.role"] already has a value (use --overwrite)`},
 		{[]string{"rename", db + "tags.Name", ""}, "the new key is empty"},
 		{[]string{"rename", db + "tags.Nope", "x"}, "no such key"},
