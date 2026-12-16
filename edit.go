@@ -54,10 +54,50 @@ func insert(obj *object, keys []string, v any) {
 	obj.members = append(obj.members, member{keys[len(keys)-1], v})
 }
 
-// Set sets the value at path and returns the paths that changed. Unless
+// Change is an edit of one value.
+type Change struct {
+	// Path is the concrete path of the value, without wildcards.
+	Path string
+
+	// Old and New are the values as compact JSON, or a word in parentheses
+	// where there is no value to show: "(none)" without the key,
+	// "(deleted)" for a removed map key or list element, and "(sensitive)"
+	// below an attribute that the state marks as sensitive.
+	Old string
+	New string
+}
+
+func newChange(t *target, v any, del bool) (Change, error) {
+	old, exists := t.get()
+	c := Change{Path: t.path, Old: "(none)", New: "(deleted)"}
+
+	show := func(v any) (string, error) {
+		if t.sensitive && v != nil {
+			return "(sensitive)", nil
+		}
+		return compactJSON(v)
+	}
+
+	var err error
+	if exists {
+		if c.Old, err = show(old); err != nil {
+			return c, err
+		}
+	}
+
+	if !del || t.topLevel {
+		if c.New, err = show(v); err != nil {
+			return c, err
+		}
+	}
+
+	return c, nil
+}
+
+// Set sets the value at path and returns the changes. Unless
 // override is set, a value other than null is an error.
-func (s *State) Set(path, text string, typ Type, override bool) ([]string, error) {
-	return s.edit(path, true, (*target).set, func(cur any) (any, error) {
+func (s *State) Set(path, text string, typ Type, override bool) ([]Change, error) {
+	return s.edit(path, true, false, func(cur any) (any, error) {
 		if cur != nil && !override {
 			return nil, errors.New("already has a value (use --override)")
 		}
@@ -65,10 +105,10 @@ func (s *State) Set(path, text string, typ Type, override bool) ([]string, error
 	})
 }
 
-// Append adds an element to the list at path and returns the paths that
-// changed. The list is created when there is no value.
-func (s *State) Append(path, text string, typ Type) ([]string, error) {
-	return s.edit(path, true, (*target).set, func(cur any) (any, error) {
+// Append adds an element to the list at path and returns the changes. The
+// list is created when there is no value.
+func (s *State) Append(path, text string, typ Type) ([]Change, error) {
+	return s.edit(path, true, false, func(cur any) (any, error) {
 		if cur == nil {
 			cur = &array{}
 		}
@@ -96,12 +136,11 @@ func (s *State) Append(path, text string, typ Type) ([]string, error) {
 	})
 }
 
-// Del deletes the value at path and returns the paths that changed. An
-// attribute of a resource becomes null, as Terraform always writes all of
-// them. Anything below is removed.
-func (s *State) Del(path string) ([]string, error) {
-	del := func(t *target, _ any) { t.del() }
-	return s.edit(path, false, del, func(cur any) (any, error) {
+// Del deletes the value at path and returns the changes. An attribute of a
+// resource becomes null, as Terraform always writes all of them. Anything
+// below is removed.
+func (s *State) Del(path string) ([]Change, error) {
+	return s.edit(path, false, true, func(cur any) (any, error) {
 		if cur == nil {
 			return nil, errors.New("no value")
 		}
@@ -110,20 +149,16 @@ func (s *State) Del(path string) ([]string, error) {
 }
 
 // edit computes the new value of every target of path with plan, and then
-// writes them with apply. Nothing is written if any of them fails.
-func (s *State) edit(path string, create bool, apply func(*target, any), plan func(cur any) (any, error)) ([]string, error) {
+// sets or deletes them. Nothing is written if any of them fails.
+func (s *State) edit(path string, create, del bool, plan func(cur any) (any, error)) ([]Change, error) {
 	targets, err := s.resolve(path, true, create)
 	if err != nil {
 		return nil, err
 	}
 
-	type change struct {
-		target *target
-		value  any
-	}
-
 	var (
-		changes []change
+		applies []func()
+		changes []Change
 		errs    []error
 	)
 
@@ -136,8 +171,20 @@ func (s *State) edit(path string, create bool, apply func(*target, any), plan fu
 			continue
 		}
 
-		if !exists || !reflect.DeepEqual(cur, v) {
-			changes = append(changes, change{t, v})
+		if exists && reflect.DeepEqual(cur, v) {
+			continue
+		}
+
+		c, err := newChange(t, v, del)
+		if err != nil {
+			return nil, err
+		}
+		changes = append(changes, c)
+
+		if del {
+			applies = append(applies, t.del)
+		} else {
+			applies = append(applies, func() { t.set(v) })
 		}
 	}
 
@@ -146,14 +193,9 @@ func (s *State) edit(path string, create bool, apply func(*target, any), plan fu
 	}
 
 	// Go backwards, as deleting an element moves the ones after it.
-	for _, c := range slices.Backward(changes) {
-		apply(c.target, c.value)
+	for _, apply := range slices.Backward(applies) {
+		apply()
 	}
 
-	changed := make([]string, len(changes))
-	for i, c := range changes {
-		changed[i] = c.target.path
-	}
-
-	return changed, nil
+	return changes, nil
 }

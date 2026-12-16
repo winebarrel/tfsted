@@ -27,6 +27,9 @@ type target struct {
 	// topLevel is set for an attribute of a resource.
 	topLevel bool
 
+	// sensitive is set below an attribute that the state marks as sensitive.
+	sensitive bool
+
 	// whole is the value of a whole resource.
 	whole any
 }
@@ -111,6 +114,44 @@ func (s *State) resolve(src string, edit, create bool) ([]*target, error) {
 type instance struct {
 	key   *step // nil without count and for_each
 	attrs *object
+
+	// sensitive are the attributes that are sensitive, at least in part.
+	// With allSensitive, all of them are.
+	sensitive    []string
+	allSensitive bool
+}
+
+// sensitiveAttrs reads the first step of every path in sensitive_attributes,
+// such as [[{"type": "get_attr", "value": "password"}]]. An empty path stands
+// for the whole resource, and a path that cannot be read is treated like one,
+// so that no secret is shown by mistake.
+func sensitiveAttrs(inst *object) (names []string, all bool) {
+	v, _ := inst.get("sensitive_attributes")
+	paths, ok := v.(*array)
+	if !ok {
+		return nil, false
+	}
+
+	for _, e := range paths.elems {
+		path, ok := e.(*array)
+		if !ok || len(path.elems) == 0 {
+			return nil, true
+		}
+
+		st, ok := path.elems[0].(*object)
+		if !ok {
+			return nil, true
+		}
+
+		v, _ := st.get("value")
+		name, ok := v.(string)
+		if !ok {
+			return nil, true
+		}
+		names = append(names, name)
+	}
+
+	return names, false
 }
 
 type resource struct {
@@ -204,7 +245,8 @@ func newResource(v any) (*resource, error) {
 			key = &step{kind: stepKey, text: k}
 		}
 
-		res.instances = append(res.instances, instance{key: key, attrs: attrs})
+		sensitive, all := sensitiveAttrs(inst)
+		res.instances = append(res.instances, instance{key: key, attrs: attrs, sensitive: sensitive, allSensitive: all})
 	}
 
 	return res, nil
@@ -331,7 +373,16 @@ func (r *resolver) instance(inst instance, path string, steps []step, wild []str
 		return
 	}
 
+	first := len(r.targets)
 	r.value(inst.attrs, path, steps, wild, true)
+
+	for _, t := range r.targets[first:] {
+		attr := steps[0].text
+		if steps[0].kind == stepWild {
+			attr = t.wild[len(wild)]
+		}
+		t.sensitive = inst.allSensitive || slices.Contains(inst.sensitive, attr)
+	}
 }
 
 // value selects steps, of which there is at least one, inside v.

@@ -139,6 +139,15 @@ func encodeJSON(v any, escapeHTML bool) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
+// compactJSON formats v in one line, to be shown to a person.
+func compactJSON(v any) (string, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	err := encodeValue(&buf, enc, v)
+	return buf.String(), err
+}
+
 func encodeValue(buf *bytes.Buffer, enc *json.Encoder, v any) error {
 	switch v := v.(type) {
 	case *object:
