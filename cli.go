@@ -35,18 +35,18 @@ func (cmd *GetCmd) Run(ctx *Context) error {
 
 // SetCmd sets a value.
 type SetCmd struct {
-	File     string `arg:"" help:"Local tfstate file."`
-	Path     string `arg:"" help:"Path such as 'aws_instance.web.0.ami'."`
-	Value    string `arg:"" help:"Value to set."`
-	Override bool   `help:"Overwrite an existing value."`
-	Noop     bool   `help:"Show the changes without writing the file."`
-	Type     Type   `short:"t" enum:"auto,string,number,bool,json" default:"auto" help:"Type of the value (${enum}). auto follows the existing value, then the look of the value."`
+	File      string `arg:"" help:"Local tfstate file."`
+	Path      string `arg:"" help:"Path such as 'aws_instance.web.0.ami'."`
+	Value     string `arg:"" help:"Value to set."`
+	Overwrite bool   `help:"Overwrite an existing value."`
+	Noop      bool   `help:"Show the changes without writing the file."`
+	Type      Type   `short:"t" enum:"auto,string,number,bool,json" default:"auto" help:"Type of the value (${enum}). auto follows the existing value, then the look of the value."`
 }
 
 // Run executes the command.
 func (cmd *SetCmd) Run(ctx *Context) error {
 	return edit(ctx, cmd.File, cmd.Noop, func(st *State) ([]Change, error) {
-		return st.Set(cmd.Path, cmd.Value, cmd.Type, cmd.Override)
+		return st.Set(cmd.Path, cmd.Value, cmd.Type, cmd.Overwrite)
 	})
 }
 
@@ -82,17 +82,17 @@ func (cmd *DeleteCmd) Run(ctx *Context) error {
 
 // RenameCmd renames a map key.
 type RenameCmd struct {
-	File     string `arg:"" help:"Local tfstate file."`
-	Path     string `arg:"" help:"Path of a map key such as 'aws_instance.web.0.tags.Env'."`
-	NewKey   string `arg:"" help:"New key, not a path."`
-	Override bool   `help:"Overwrite an existing value of the new key."`
-	Noop     bool   `help:"Show the changes without writing the file."`
+	File      string `arg:"" help:"Local tfstate file."`
+	Path      string `arg:"" help:"Path of a map key such as 'aws_instance.web.0.tags.Env'."`
+	NewKey    string `arg:"" help:"New key, not a path."`
+	Overwrite bool   `help:"Overwrite an existing value of the new key."`
+	Noop      bool   `help:"Show the changes without writing the file."`
 }
 
 // Run executes the command.
 func (cmd *RenameCmd) Run(ctx *Context) error {
 	return edit(ctx, cmd.File, cmd.Noop, func(st *State) ([]Change, error) {
-		return st.Rename(cmd.Path, cmd.NewKey, cmd.Override)
+		return st.Rename(cmd.Path, cmd.NewKey, cmd.Overwrite)
 	})
 }
 

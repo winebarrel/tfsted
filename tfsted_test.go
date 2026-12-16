@@ -122,23 +122,23 @@ func TestSet(t *testing.T) {
 		{"type number", db + "foo", []string{"--type=number", "1"}, `1`},
 		{"type bool", db + "foo", []string{"--type=bool", "true"}, `true`},
 		{"type json", db + "foo", []string{"--type=json", `{"b":1,"a":2}`}, `{"b":1,"a":2}`},
-		{"follow string", db + "engine_version", []string{"--override", "16.4"}, `"16.4"`},
-		{"follow quoted string", db + "engine_version", []string{"--override", `"16.4"`}, `"16.4"`},
-		{"follow string with JSON", db + "policy", []string{"--override", `{"a":2}`}, `"{\"a\":2}"`},
-		{"follow number", db + "allocated_storage", []string{"--override", "200"}, `200`},
-		{"follow bool", db + "multi_az", []string{"--override", "false"}, `false`},
-		{"follow map", db + "tags", []string{"--override", `{"A":"b"}`}, `{"A":"b"}`},
-		{"follow list", "aws_instance.web.0.sg_ids", []string{"--override", `["sg-9"]`}, `["sg-9"]`},
-		{"type wins over existing", db + "engine_version", []string{"--override", "--type=number", "16"}, `16`},
-		{"override with null", db + "engine_version", []string{"--override", "null"}, `null`},
+		{"follow string", db + "engine_version", []string{"--overwrite", "16.4"}, `"16.4"`},
+		{"follow quoted string", db + "engine_version", []string{"--overwrite", `"16.4"`}, `"16.4"`},
+		{"follow string with JSON", db + "policy", []string{"--overwrite", `{"a":2}`}, `"{\"a\":2}"`},
+		{"follow number", db + "allocated_storage", []string{"--overwrite", "200"}, `200`},
+		{"follow bool", db + "multi_az", []string{"--overwrite", "false"}, `false`},
+		{"follow map", db + "tags", []string{"--overwrite", `{"A":"b"}`}, `{"A":"b"}`},
+		{"follow list", "aws_instance.web.0.sg_ids", []string{"--overwrite", `["sg-9"]`}, `["sg-9"]`},
+		{"type wins over existing", db + "engine_version", []string{"--overwrite", "--type=number", "16"}, `16`},
+		{"overwrite with null", db + "engine_version", []string{"--overwrite", "null"}, `null`},
 		{"map key", db + "tags.Env", []string{"prod"}, `"prod"`},
 		{"create map", "aws_db_instance.replica.tags.Env", []string{"prod"}, `"prod"`},
 		{"create nested maps", db + `foo.bar["0"]`, []string{"x"}, `"x"`},
 		{"nested block", "aws_security_group.sg.ingress.0.to_port", []string{"80"}, `80`},
-		{"list element", "aws_instance.web[0].sg_ids[1]", []string{"--override", "sg-9"}, `"sg-9"`},
+		{"list element", "aws_instance.web[0].sg_ids[1]", []string{"--overwrite", "sg-9"}, `"sg-9"`},
 		{"wildcard", "aws_db_instance.*.apply_immediately", []string{"false"}, `{"main":false,"replica":false}`},
-		{"wildcard in a map", db + "tags.*", []string{"--override", "x"}, `{"Name":"x","app.role":"x"}`},
-		{"wildcard skips null", "aws_instance.web.*.sg_ids.*", []string{"--override", "sg-9"}, `{"0":{"0":"sg-9","1":"sg-9","2":"sg-9"}}`},
+		{"wildcard in a map", db + "tags.*", []string{"--overwrite", "x"}, `{"Name":"x","app.role":"x"}`},
+		{"wildcard skips null", "aws_instance.web.*.sg_ids.*", []string{"--overwrite", "sg-9"}, `{"0":{"0":"sg-9","1":"sg-9","2":"sg-9"}}`},
 		{"wildcard creates maps", "aws_db_instance.*.tags.Env", []string{"prod"}, `{"main":"prod","replica":"prod"}`},
 	}
 	for _, tt := range tests {
@@ -219,7 +219,7 @@ func TestRename(t *testing.T) {
 	}{
 		{"key", []string{db + "tags.Name", "name"}, db + "tags", `{"app.role":"x","name":"db"}`},
 		{"key with a dot", []string{db + "tags.Name", "a.b"}, db + "tags", `{"a.b":"db","app.role":"x"}`},
-		{"override", []string{"--override", db + "tags.Name", "app.role"}, db + "tags", `{"app.role":"db"}`},
+		{"overwrite", []string{"--overwrite", db + "tags.Name", "app.role"}, db + "tags", `{"app.role":"db"}`},
 		{"wildcard", []string{ingress + ".*.from_port", "port"}, ingress, `[{"port":80,"ports":["80"]},{"port":443,"ports":[]}]`},
 	}
 	for _, tt := range tests {
@@ -262,7 +262,7 @@ func TestRenameOutput(t *testing.T) {
 		overwrites string
 	}{
 		{"key", []string{db + "tags.Name", "a.b"}, []string{db + `tags.Name -> ` + db + `tags["a.b"]`}, ""},
-		{"override", []string{"--override", db + `tags["app.role"]`, "Name"}, []string{db + `tags["app.role"] -> ` + db + `tags.Name`}, ` (overwrites "db")`},
+		{"overwrite", []string{"--overwrite", db + `tags["app.role"]`, "Name"}, []string{db + `tags["app.role"] -> ` + db + `tags.Name`}, ` (overwrites "db")`},
 		{"wildcard", []string{ingress + ".*.from_port", "port"}, []string{
 			ingress + "[0].from_port -> " + ingress + "[0].port",
 			ingress + "[1].from_port -> " + ingress + "[1].port",
@@ -293,7 +293,7 @@ func TestRenameHidesSensitiveValues(t *testing.T) {
 		"attributes":{"auth":{"key":"secret1","token":"secret2"}},
 		"sensitive_attributes":[[{"type":"get_attr","value":"auth"}]]}]}]}`
 	require.NoError(t, os.WriteFile(file, []byte(src), 0o600))
-	_, stderr, err := run(t, file, "rename", "--noop", "--override", "a.b.auth.token", "key")
+	_, stderr, err := run(t, file, "rename", "--noop", "--overwrite", "a.b.auth.token", "key")
 	require.NoError(t, err)
 	assert.Equal(t, "would rename: a.b.auth.token -> a.b.auth.key (overwrites (sensitive))\n", stderr)
 }
@@ -355,13 +355,13 @@ func TestErrors(t *testing.T) {
 		{[]string{"set", "aws_db_instance.main", "x"}, "must point to an attribute"},
 		{[]string{"set", "aws_instance.web", "x"}, "must point to an attribute"},
 		{[]string{"set", "aws_instance.web.ami", "x"}, "must include a key"},
-		{[]string{"set", db + "engine_version", "16.4"}, "--override"},
+		{[]string{"set", db + "engine_version", "16.4"}, "--overwrite"},
 		{[]string{"set", db + "engine_version.x", "1"}, "not a map or a list"},
 		{[]string{"set", db + "timeouts.0.x", "1"}, "no element 0"},
-		{[]string{"set", db + "allocated_storage", "--override", "abc"}, "not a number"},
-		{[]string{"set", db + "multi_az", "--override", "0"}, "not true or false"},
-		{[]string{"set", db + "tags", "--override", "x"}, "not a JSON object"},
-		{[]string{"set", "aws_instance.web.0.sg_ids", "--override", "sg-9"}, "not a JSON list"},
+		{[]string{"set", db + "allocated_storage", "--overwrite", "abc"}, "not a number"},
+		{[]string{"set", db + "multi_az", "--overwrite", "0"}, "not true or false"},
+		{[]string{"set", db + "tags", "--overwrite", "x"}, "not a JSON object"},
+		{[]string{"set", "aws_instance.web.0.sg_ids", "--overwrite", "sg-9"}, "not a JSON list"},
 		{[]string{"set", db + "foo", "{"}, "not valid JSON"},
 		{[]string{"set", db + "foo", `{"a":1,"a":2}`}, "duplicate key"},
 		{[]string{"set", db + "foo", "[1] 2"}, "not valid JSON"},
@@ -373,13 +373,13 @@ func TestErrors(t *testing.T) {
 		{[]string{"delete", db + "apply_immediately"}, "no value"},
 		{[]string{"delete", db + "tags.Nope"}, "no value"},
 		{[]string{"delete", "aws_db_instance.main"}, "must point to an attribute"},
-		{[]string{"rename", db + "tags.Name", "app.role"}, `tags["app.role"] already has a value (use --override)`},
+		{[]string{"rename", db + "tags.Name", "app.role"}, `tags["app.role"] already has a value (use --overwrite)`},
 		{[]string{"rename", db + "tags.Name", ""}, "the new key is empty"},
 		{[]string{"rename", db + "tags.Nope", "x"}, "no such key"},
 		{[]string{"rename", db + "tags.Nope", "Nope"}, "no such key"},
 		{[]string{"rename", db + "timeouts.create", "x"}, "no value"},
 		{[]string{"rename", db + "tags.*", "x"}, "another key of the same map"},
-		{[]string{"rename", db + "tags.*", "--override", "Name"}, "another key of the same map"},
+		{[]string{"rename", db + "tags.*", "--overwrite", "Name"}, "another key of the same map"},
 		{[]string{"rename", db + "engine_version", "x"}, "an attribute of a resource cannot be renamed"},
 		{[]string{"rename", "aws_instance.web.0.sg_ids.0", "x"}, "a list element has no key"},
 		{[]string{"rename", "aws_db_instance.main", "x"}, "must point to an attribute"},
@@ -439,7 +439,7 @@ func resolved(t *testing.T, file string) string {
 func TestNoChange(t *testing.T) {
 	file := fixture(t)
 	before := read(t, file)
-	_, stderr, err := run(t, file, "set", "--override", db+"engine_version", "15.8")
+	_, stderr, err := run(t, file, "set", "--overwrite", db+"engine_version", "15.8")
 	require.NoError(t, err)
 	assert.Equal(t, "no changes\n", stderr)
 	assert.Equal(t, before, read(t, file))
@@ -454,8 +454,8 @@ func TestNoop(t *testing.T) {
 		{[]string{"set", db + "apply_immediately", "false"}, []string{db + `apply_immediately: null -> false`}},
 		{[]string{"set", db + "foo", "16.4"}, []string{db + `foo: (none) -> 16.4`}},
 		{[]string{"set", db + "tags.Env", "<prod>"}, []string{db + `tags.Env: (none) -> "<prod>"`}},
-		{[]string{"set", "--override", db + "tags", `{"a": 1}`}, []string{db + `tags: {"Name":"db","app.role":"x"} -> {"a":1}`}},
-		{[]string{"set", "--override", "aws_db_instance.*.engine_version", "16.4"}, []string{
+		{[]string{"set", "--overwrite", db + "tags", `{"a": 1}`}, []string{db + `tags: {"Name":"db","app.role":"x"} -> {"a":1}`}},
+		{[]string{"set", "--overwrite", "aws_db_instance.*.engine_version", "16.4"}, []string{
 			`aws_db_instance.main.engine_version: "15.8" -> "16.4"`,
 			`aws_db_instance.replica.engine_version: "14.1" -> "16.4"`,
 		}},
@@ -482,10 +482,10 @@ func TestNoop(t *testing.T) {
 func TestNoopErrorAndNoChange(t *testing.T) {
 	file := fixture(t)
 	_, stderr, err := run(t, file, "set", "--noop", db+"engine_version", "16.4")
-	require.ErrorContains(t, err, "--override")
+	require.ErrorContains(t, err, "--overwrite")
 	assert.Empty(t, stderr)
 
-	_, stderr, err = run(t, file, "set", "--noop", "--override", db+"engine_version", "15.8")
+	_, stderr, err = run(t, file, "set", "--noop", "--overwrite", db+"engine_version", "15.8")
 	require.NoError(t, err)
 	assert.Equal(t, "no changes\n", stderr)
 }
@@ -502,13 +502,13 @@ func TestNoopHidesSensitiveValues(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"set", "--override", "a.b.password", "secret3"}, "a.b.password: (sensitive) -> (sensitive)"},
+		{[]string{"set", "--overwrite", "a.b.password", "secret3"}, "a.b.password: (sensitive) -> (sensitive)"},
 		{[]string{"set", "a.b.empty", "secret3"}, "a.b.empty: null -> (sensitive)"},
-		{[]string{"set", "--override", "a.b.auth.token", "secret3"}, "a.b.auth.token: (sensitive) -> (sensitive)"},
-		{[]string{"set", "--override", "a.b.name", "m"}, `a.b.name: "n" -> "m"`},
+		{[]string{"set", "--overwrite", "a.b.auth.token", "secret3"}, "a.b.auth.token: (sensitive) -> (sensitive)"},
+		{[]string{"set", "--overwrite", "a.b.name", "m"}, `a.b.name: "n" -> "m"`},
 		{[]string{"delete", "a.b.password"}, "a.b.password: (sensitive) -> null"},
-		{[]string{"set", "--override", "a.*.auth.*", "secret3"}, "a.b.auth.token: (sensitive) -> (sensitive)"},
-		{[]string{"set", "--override", "-t", "string", "a.b.*", "x"}, "a.b.auth: (sensitive) -> (sensitive)\n" +
+		{[]string{"set", "--overwrite", "a.*.auth.*", "secret3"}, "a.b.auth.token: (sensitive) -> (sensitive)"},
+		{[]string{"set", "--overwrite", "-t", "string", "a.b.*", "x"}, "a.b.auth: (sensitive) -> (sensitive)\n" +
 			"would change: a.b.empty: null -> (sensitive)\n" +
 			`would change: a.b.name: "n" -> "x"` + "\n" +
 			"would change: a.b.password: (sensitive) -> (sensitive)"},
@@ -537,7 +537,7 @@ func TestNoopHidesWholeResource(t *testing.T) {
 			src := `{"version":4,"serial":1,"resources":[{"mode":"managed","type":"a","name":"b","instances":[{
 				"attributes":{"password":"secret1"},"sensitive_attributes":` + paths + `}]}]}`
 			require.NoError(t, os.WriteFile(file, []byte(src), 0o600))
-			_, stderr, err := run(t, file, "set", "--noop", "--override", "a.b.password", "secret2")
+			_, stderr, err := run(t, file, "set", "--noop", "--overwrite", "a.b.password", "secret2")
 			require.NoError(t, err)
 			assert.Equal(t, "would change: a.b.password: (sensitive) -> (sensitive)\n", stderr)
 		})
@@ -548,7 +548,7 @@ func TestRepeatedEditsKeepEveryBackup(t *testing.T) {
 	file := fixture(t)
 	original := read(t, file)
 	for _, v := range []string{"1", "2", "3"} {
-		_, _, err := run(t, file, "set", "--override", db+"engine_version", v)
+		_, _, err := run(t, file, "set", "--overwrite", db+"engine_version", v)
 		require.NoError(t, err)
 	}
 	assert.Contains(t, read(t, file), `"serial": 45,`)

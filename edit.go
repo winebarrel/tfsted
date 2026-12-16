@@ -100,11 +100,11 @@ func newChange(t *target, v any, del bool) (Change, error) {
 }
 
 // Set sets the value at path and returns the changes. Unless
-// override is set, a value other than null is an error.
-func (s *State) Set(path, text string, typ Type, override bool) ([]Change, error) {
+// overwrite is set, a value other than null is an error.
+func (s *State) Set(path, text string, typ Type, overwrite bool) ([]Change, error) {
 	return s.edit(path, true, false, func(cur any) (any, error) {
-		if cur != nil && !override {
-			return nil, errors.New("already has a value (use --override)")
+		if cur != nil && !overwrite {
+			return nil, errors.New("already has a value (use --overwrite)")
 		}
 		return parseValue(text, typ, cur)
 	})
@@ -154,12 +154,12 @@ func (s *State) Delete(path string) ([]Change, error) {
 }
 
 // Rename changes the map key at path to key, which is taken literally, and
-// returns the changes. Unless override is set, a value other than null at the
+// returns the changes. Unless overwrite is set, a value other than null at the
 // new key is an error.
 //
 // The attributes of a resource cannot be renamed, as the schema of the
 // provider decides their names.
-func (s *State) Rename(path, key string, override bool) ([]Change, error) {
+func (s *State) Rename(path, key string, overwrite bool) ([]Change, error) {
 	if key == "" {
 		return nil, errors.New("the new key is empty")
 	}
@@ -178,7 +178,7 @@ func (s *State) Rename(path, key string, override bool) ([]Change, error) {
 	seen := map[*object]bool{}
 
 	for _, t := range targets {
-		v, c, err := t.planRename(key, override)
+		v, c, err := t.planRename(key, overwrite)
 		if err == nil && seen[t.parent] {
 			err = fmt.Errorf("another key of the same map is renamed to %q too", key)
 		}
@@ -212,7 +212,7 @@ func (s *State) Rename(path, key string, override bool) ([]Change, error) {
 
 // planRename returns the value to move to key and the change, which is nil
 // if t already has that key.
-func (t *target) planRename(key string, override bool) (any, *Change, error) {
+func (t *target) planRename(key string, overwrite bool) (any, *Change, error) {
 	switch {
 	case t.parent == nil:
 		return nil, nil, errors.New("a list element has no key to rename")
@@ -233,8 +233,8 @@ func (t *target) planRename(key string, override bool) (any, *Change, error) {
 	dst.key = key
 	dst.path = joinKey(strings.TrimSuffix(t.path, joinKey("", t.key)), key)
 
-	if cur, _ := dst.get(); cur != nil && !override {
-		return nil, nil, fmt.Errorf("%s already has a value (use --override)", dst.path)
+	if cur, _ := dst.get(); cur != nil && !overwrite {
+		return nil, nil, fmt.Errorf("%s already has a value (use --overwrite)", dst.path)
 	}
 
 	c, err := newChange(&dst, v, false)
