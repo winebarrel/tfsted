@@ -269,6 +269,38 @@ func TestDeleteForceNull(t *testing.T) {
 	}
 }
 
+func TestRenameForce(t *testing.T) {
+	tests := []struct {
+		name string
+		path string
+		// want is the line of the rename, if any.
+		want string
+	}{
+		{"key", db + "tags.Name", "renamed: " + db + "tags.Name -> " + db + "tags.x\n"},
+		{"no key", db + "tags.Nope", ""},
+		{"no map on the way", db + "nope.a.b", ""},
+		{"null on the way", db + "timeouts.create", ""},
+		{"no list element on the way", "aws_security_group.sg.ingress.9.ports", ""},
+		{"wildcard with a missing map", "aws_db_instance.*.tags.Name", "renamed: " + db + "tags.Name -> " + db + "tags.x\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			file := fixture(t)
+			before := read(t, file)
+			_, stderr, err := run(t, file, "rename", "--force", tt.path, "x")
+			require.NoError(t, err)
+			if tt.want == "" {
+				assert.Equal(t, "no changes\n", stderr)
+				assert.Equal(t, before, read(t, file))
+				assert.Empty(t, backups(t, file))
+				return
+			}
+			assert.Equal(t, 1, strings.Count(stderr, "renamed: "))
+			assert.Contains(t, stderr, tt.want)
+		})
+	}
+}
+
 func TestRename(t *testing.T) {
 	const ingress = "aws_security_group.sg.ingress"
 	tests := []struct {
@@ -447,6 +479,9 @@ func TestErrors(t *testing.T) {
 		{[]string{"rename", db + "engine_version", "x"}, "an attribute of a resource cannot be renamed"},
 		{[]string{"rename", "aws_instance.web.0.sg_ids.0", "x"}, "a list element has no key"},
 		{[]string{"rename", "aws_db_instance.main", "x"}, "must point to an attribute"},
+		{[]string{"rename", "--force", db + "tags.Name", "app.role"}, "use --overwrite"},
+		{[]string{"rename", "--force", db + "nope", "x"}, "an attribute of a resource cannot be renamed"},
+		{[]string{"rename", "--force", "aws_db_instance.nope.tags.Name", "x"}, "no match in the state"},
 		{[]string{"rename", "aws_db_instance.*.tags.Name", "x"}, "aws_db_instance.replica.tags"},
 		// One of the two fails, so the other is not written either.
 		{[]string{"set", "aws_instance.web.*.sg_ids", "[]"}, "aws_instance.web[0].sg_ids"},

@@ -87,13 +87,14 @@ type RenameCmd struct {
 	Path      string `arg:"" help:"Path of a map key such as 'aws_instance.web.0.tags.Env'."`
 	NewKey    string `arg:"" help:"New key, not a path."`
 	Overwrite bool   `help:"Overwrite an existing value of the new key."`
+	Force     bool   `help:"Skip a missing key instead of failing."`
 	Noop      bool   `help:"Show the changes without writing the file."`
 }
 
 // Run executes the command.
 func (cmd *RenameCmd) Run(ctx *Context) error {
 	return edit(ctx, cmd.File, cmd.Noop, func(st *State) ([]Change, error) {
-		return st.Rename(cmd.Path, cmd.NewKey, cmd.Overwrite)
+		return st.Rename(cmd.Path, cmd.NewKey, cmd.Overwrite, cmd.Force)
 	})
 }
 
