@@ -19,7 +19,7 @@ import (
 
 // Cmd locks the remote state of the current directory.
 type Cmd struct {
-	Backend string `enum:"s3" default:"s3" help:"Backend that holds the state (${enum})."`
+	Backend string `default:"s3" help:"Type of the backend that holds the state."`
 }
 
 // Run executes the command.
@@ -29,16 +29,12 @@ func (cmd *Cmd) Run(ctx *tfsted.Context) error {
 		return err
 	}
 
-	if wd.backend != cmd.Backend {
-		return fmt.Errorf("the working directory uses the backend %q, not %q", wd.backend, cmd.Backend)
-	}
-
-	b, err := newS3Backend(context.Background(), wd)
+	b, err := openBackend(context.Background(), cmd.Backend, wd)
 	if err != nil {
 		return err
 	}
 
-	info, err := newInfo(wd.terraformVersion, b.statePath())
+	info, err := newInfo(wd.terraformVersion, b.path())
 	if err != nil {
 		return err
 	}
@@ -47,7 +43,7 @@ func (cmd *Cmd) Run(ctx *tfsted.Context) error {
 		return err
 	}
 
-	_, _ = fmt.Fprintf(ctx.ErrOutput, "locked: s3://%s\nunlock with: terraform force-unlock %s\n", b.statePath(), info.ID)
+	_, _ = fmt.Fprintf(ctx.ErrOutput, "locked: %s\nunlock with: terraform force-unlock %s\n", b.url(), info.ID)
 	_, err = fmt.Fprintln(ctx.Output, info.ID)
 	return err
 }

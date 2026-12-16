@@ -160,7 +160,7 @@ unlock with: terraform force-unlock 0cdf0202-1e32-111d-0d13-5d1e2153457d
 
 Only the ID goes to stdout. If the state is already locked, the holder is shown and the command fails.
 
-- `--backend` is the type of the backend. Only `s3`, the default, is supported.
+- `--backend` selects the type of the backend, which has to be the one in use. Only `s3`, the default, is supported.
 - The bucket, credentials and other settings come from `.terraform`, and the workspace is the selected one. A setting that `tfsted` does not know is an error.
 - The lock is a lock file, an item in a DynamoDB table or both, depending on `use_lockfile` and `dynamodb_table`.
 
