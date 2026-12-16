@@ -114,6 +114,10 @@ func edit(ctx *Context, file string, noop bool, f func(*State) ([]Change, error)
 
 	if noop {
 		for _, c := range changes {
+			if c.NewPath != "" {
+				_, _ = fmt.Fprintf(ctx.ErrOutput, "would rename: %s -> %s%s\n", c.Path, c.NewPath, overwrites(c))
+				continue
+			}
 			_, _ = fmt.Fprintf(ctx.ErrOutput, "would change: %s: %s -> %s\n", c.Path, c.Old, c.New)
 		}
 		return nil
@@ -125,9 +129,21 @@ func edit(ctx *Context, file string, noop bool, f func(*State) ([]Change, error)
 	}
 
 	for _, c := range changes {
+		if c.NewPath != "" {
+			_, _ = fmt.Fprintf(ctx.ErrOutput, "renamed: %s -> %s\n", c.Path, c.NewPath)
+			continue
+		}
 		_, _ = fmt.Fprintf(ctx.ErrOutput, "changed: %s\n", c.Path)
 	}
 	_, _ = fmt.Fprintf(ctx.ErrOutput, "backup: %s\n", backup)
 
 	return nil
+}
+
+// overwrites tells which value a rename would overwrite, if any.
+func overwrites(c Change) string {
+	if c.Old == "(none)" {
+		return ""
+	}
+	return fmt.Sprintf(" (overwrites %s)", c.Old)
 }
