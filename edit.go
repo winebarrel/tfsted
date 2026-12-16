@@ -136,10 +136,10 @@ func (s *State) Append(path, text string, typ Type) ([]Change, error) {
 	})
 }
 
-// Del deletes the value at path and returns the changes. An attribute of a
+// Delete deletes the value at path and returns the changes. An attribute of a
 // resource becomes null, as Terraform always writes all of them. Anything
 // below is removed.
-func (s *State) Del(path string) ([]Change, error) {
+func (s *State) Delete(path string) ([]Change, error) {
 	return s.edit(path, false, true, func(cur any) (any, error) {
 		if cur == nil {
 			return nil, errors.New("no value")
@@ -182,7 +182,7 @@ func (s *State) edit(path string, create, del bool, plan func(cur any) (any, err
 		changes = append(changes, c)
 
 		if del {
-			applies = append(applies, t.del)
+			applies = append(applies, t.delete)
 		} else {
 			applies = append(applies, func() { t.set(v) })
 		}

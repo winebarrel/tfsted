@@ -66,17 +66,17 @@ func (cmd *AppendCmd) Run(ctx *Context) error {
 	})
 }
 
-// DelCmd deletes a value.
-type DelCmd struct {
+// DeleteCmd deletes a value.
+type DeleteCmd struct {
 	File string `arg:"" help:"Local tfstate file."`
 	Path string `arg:"" help:"Path such as 'aws_instance.web.0.tags.Env'."`
 	Noop bool   `help:"Show the changes without writing the file."`
 }
 
 // Run executes the command.
-func (cmd *DelCmd) Run(ctx *Context) error {
+func (cmd *DeleteCmd) Run(ctx *Context) error {
 	return edit(ctx, cmd.File, cmd.Noop, func(st *State) ([]Change, error) {
-		return st.Del(cmd.Path)
+		return st.Delete(cmd.Path)
 	})
 }
 

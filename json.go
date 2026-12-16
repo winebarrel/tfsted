@@ -52,7 +52,7 @@ func (o *object) set(key string, value any) {
 	o.members = slices.Insert(o.members, i, member{key, value})
 }
 
-func (o *object) del(key string) {
+func (o *object) delete(key string) {
 	o.members = slices.DeleteFunc(o.members, func(m member) bool { return m.key == key })
 }
 

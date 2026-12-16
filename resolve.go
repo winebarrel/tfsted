@@ -58,12 +58,12 @@ func (t *target) set(v any) {
 	}
 }
 
-func (t *target) del() {
+func (t *target) delete() {
 	switch {
 	case t.topLevel:
 		t.parent.set(t.key, nil)
 	case t.parent != nil:
-		t.parent.del(t.key)
+		t.parent.delete(t.key)
 	default:
 		t.list.elems = slices.Delete(t.list.elems, t.index, t.index+1)
 	}

@@ -17,7 +17,7 @@ var cli struct {
 	Get    tfsted.GetCmd    `cmd:"" help:"Print a value as JSON."`
 	Set    tfsted.SetCmd    `cmd:"" help:"Set a value."`
 	Append tfsted.AppendCmd `cmd:"" help:"Append an element to a list."`
-	Del    tfsted.DelCmd    `cmd:"" help:"Delete a value."`
+	Delete tfsted.DeleteCmd `cmd:"" help:"Delete a value."`
 	Lock   lock.Cmd         `cmd:"" help:"Lock the remote state of the current directory."`
 }
 
