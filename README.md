@@ -25,7 +25,7 @@ tfsted get    <file> <path>
 tfsted set    <file> <path> <value> [--overwrite] [--type TYPE] [--noop]
 tfsted append <file> <path> <value> [--type TYPE] [--noop]
 tfsted delete <file> <path> [--force] [--noop]
-tfsted rename <file> <path> <new-key> [--overwrite] [--noop]
+tfsted rename <file> <path> <new-key> [--overwrite] [--force] [--noop]
 tfsted lock   [--backend s3]
 ```
 
@@ -35,11 +35,11 @@ tfsted lock   [--backend s3]
 | `set` | writes the value | error; overwrites with `--overwrite` |
 | `append` | creates a list with the element | adds the element; error if it is already there or the value is not a list |
 | `delete` | error; skips it with `--force` | deletes it |
-| `rename` | renames the key; error without the key | renames the key |
+| `rename` | renames the key; error without the key, skips it with `--force` | renames the key |
 
 - `set` and `append` also create the maps on the way to the value.
 - `delete` sets an attribute of a resource to null. Below that, it removes the map key or list element. With `--force`, a missing value is not an error, and a map key or list element that is null is removed too.
-- `rename` changes a map key, such as a tag. If the new key already has a value, it is an error; `--overwrite` overwrites it. Attributes of a resource and list elements cannot be renamed.
+- `rename` changes a map key, such as a tag. If the new key already has a value, it is an error; `--overwrite` overwrites it. With `--force`, a missing key is not an error. Attributes of a resource and list elements cannot be renamed.
 - A resource that is not in the state is always an error.
 
 The new key of `rename` is not a path, so a key with a dot needs no brackets: `tfsted rename f.tfstate aws_instance.web.0.tags.Role app.role`.

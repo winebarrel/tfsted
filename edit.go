@@ -161,14 +161,17 @@ func (s *State) Delete(path string, force bool) ([]Change, error) {
 // returns the changes. Unless overwrite is set, a value other than null at the
 // new key is an error.
 //
+// No key at path is an error. With force, it is skipped instead. A resource
+// that is not in the state is still an error.
+//
 // The attributes of a resource cannot be renamed, as the schema of the
 // provider decides their names.
-func (s *State) Rename(path, key string, overwrite bool) ([]Change, error) {
+func (s *State) Rename(path, key string, overwrite, force bool) ([]Change, error) {
 	if key == "" {
 		return nil, errors.New("the new key is empty")
 	}
 
-	targets, err := s.resolve(path, true, false, false)
+	targets, err := s.resolve(path, true, false, force)
 	if err != nil {
 		return nil, err
 	}
@@ -182,7 +185,7 @@ func (s *State) Rename(path, key string, overwrite bool) ([]Change, error) {
 	seen := map[*object]bool{}
 
 	for _, t := range targets {
-		v, c, err := t.planRename(key, overwrite)
+		v, c, err := t.planRename(key, overwrite, force)
 		if err == nil && seen[t.parent] {
 			err = fmt.Errorf("another key of the same map is renamed to %q too", key)
 		}
@@ -215,8 +218,8 @@ func (s *State) Rename(path, key string, overwrite bool) ([]Change, error) {
 }
 
 // planRename returns the value to move to key and the change, which is nil
-// if t already has that key.
-func (t *target) planRename(key string, overwrite bool) (any, *Change, error) {
+// if t already has that key, or if t does not exist and force is set.
+func (t *target) planRename(key string, overwrite, force bool) (any, *Change, error) {
 	switch {
 	case t.parent == nil:
 		return nil, nil, errors.New("a list element has no key to rename")
@@ -226,6 +229,9 @@ func (t *target) planRename(key string, overwrite bool) (any, *Change, error) {
 
 	v, ok := t.get()
 	if !ok {
+		if force {
+			return nil, nil, nil
+		}
 		return nil, nil, errors.New("no such key")
 	}
 
